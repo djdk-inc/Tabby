@@ -7,6 +7,7 @@
 - `src/` is the extension's TypeScript; `public/` holds the manifest (no version), HTML, CSS and icons. `bun run build` bundles each page and the service worker into `dist/`, the loadable unpacked extension.
 - Logic with non-obvious behavior lives as pure functions in `src/core.ts`; the service worker only wires those functions to `chrome.*` APIs.
 - Tab-strip code tolerates the strip changing underneath it (tabs closing, groups vanishing, user dragging): a run skips the affected step rather than failing, and background listeners never leave uncaught rejections.
+- `PRODUCT.md` lists every user-visible behavior. A PR that changes behavior updates it.
 - **Tabby has real users. Nothing goes straight to `main`.** Work happens on a branch and lands through a pull request that passes CI; the owner merges. Never push to or merge into `main` yourself.
 
 ## Known errors
@@ -33,6 +34,6 @@
 
 - Every distributable build increments the semantic version: patch for fixes, minor for backward-compatible features, major for breaking changes. Docs- or test-only changes do not.
 - The version is written in one place, `package.json`; the build stamps it into `dist/manifest.json`. It also appears in the ZIP filenames and the `vMAJOR.MINOR.PATCH` tag. The README never pins a version (`bun run check` enforces it).
-- `README.md` is the only documentation and always describes the current behavior; there are no release-notes or test-report files.
+- `README.md` describes the current behavior for users, `PRODUCT.md` lists every feature in detail; there are no release-notes or test-report files.
 - `bun run package` writes `release/tabby-X.Y.Z.zip` (root folder `tabby-X.Y.Z/` holding `manifest.json`) and `release/tabby-source-X.Y.Z.zip` (`git archive`). `bun run test:release` unzips the install ZIP and runs the browser suite against it; it must pass before publishing. A release is a GitHub release on the tag with both ZIPs, made after the release PR is merged, with a few lines of what changed. A published ZIP is never replaced.
 - Users install and update with `install.sh` (it reads the latest release). The owner's Chrome loads Tabby unpacked from `~/Downloads/tabby-1.1.1` (the folder name is historical: renaming it changes the extension ID and drops stored data), and the installer updates that folder in place. Tabby notices the newer manifest on disk and reloads itself (`src/self-update.ts`: on worker start, every minute, and whenever the popup or dashboard opens). The install is confirmed when `~/Downloads/tabby_errors.json` shows the new `version`.
