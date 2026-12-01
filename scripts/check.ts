@@ -1,0 +1,24 @@
+// Repo rules that a test cannot express, checked in CI:
+//  - TypeScript only: no hand-written .js/.mjs/.cjs anywhere in the repo (dist/ is build output).
+//  - The version is written once, in package.json; the build stamps it into the manifest.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { $ } from "bun";
+
+const root = path.resolve(import.meta.dir, "..");
+const problems: string[] = [];
+
+const tracked = (await $`git ls-files --cached --others --exclude-standard`.cwd(root).text()).split("\n").filter(Boolean);
+const js = tracked.filter((f) => /\.(m|c)?jsx?$/.test(f));
+if (js.length) problems.push(`JavaScript files (write TypeScript instead): ${js.join(", ")}`);
+
+const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version?: string };
+if (!/^\d+\.\d+\.\d+$/.test(pkg.version || "")) problems.push(`package.json version "${pkg.version}" is not MAJOR.MINOR.PATCH`);
+const manifest = JSON.parse(readFileSync(path.join(root, "public/manifest.json"), "utf8")) as { version?: string };
+if (manifest.version) problems.push("public/manifest.json has a version; it belongs only in package.json (the build adds it)");
+
+if (problems.length) {
+  console.error(`Repo check failed:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  process.exit(1);
+}
+console.log(`Repo check passed (Tabby ${pkg.version}, ${tracked.length} files).`);

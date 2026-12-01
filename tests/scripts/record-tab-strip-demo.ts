@@ -1,10 +1,14 @@
 import { chromium } from "@playwright/test";
+import type { AddressInfo } from "node:net";
+
+// Dev tool: records a video of the real tab strip. Page code runs untyped inside the browser.
+declare const chrome: any;
 import { spawn } from "node:child_process";
 import path from "node:path";
 import fs from "node:fs";
 import http from "node:http";
 
-const extensionPath = path.resolve("extension");
+const extensionPath = path.resolve("dist");
 const rawVideo = path.resolve("work/tab-strip-browser-demo-raw.mp4");
 fs.mkdirSync(path.resolve("work"), { recursive:true });
 
@@ -14,11 +18,11 @@ const server = http.createServer((req, res) => {
   res.end(`<!doctype html><title>${second ? "Second Window Tab" : "Protected Pinned Tab"}</title><style>body{margin:0;background:#0c111b;color:#eaf0ff;font:24px system-ui;display:grid;place-items:center;height:100vh}.card{width:min(760px,80%);padding:50px;border:1px solid #34435e;border-radius:24px;background:#141c2a;box-shadow:0 24px 80px #0008}small{color:#7aa2ff;font-weight:700}h1{font-size:44px;margin:12px 0}p{color:#aab6c9;line-height:1.5}</style><div class="card"><small>REAL BROWSER TAB</small><h1>${second ? "Second browser window" : "Pinned tab protection"}</h1><p>${second ? "This window and its tabs will be consolidated into the main window." : "This tab is pinned. Tabby will leave it open and outside automatic groups."}</p></div>`);
 }).listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
-const origin = `http://127.0.0.1:${server.address().port}`;
+const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 const context = await chromium.launchPersistentContext(path.resolve(`work/tab-strip-profile-${process.pid}`), {
   headless:false,
-  noViewport:true,
+  viewport:null,
   args:[`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, "--no-first-run", "--no-default-browser-check", "--window-position=0,0", "--window-size=1728,1117"]
 });
 let worker = context.serviceWorkers()[0];
@@ -39,7 +43,7 @@ const mdn = await context.newPage(); await mdn.goto("https://developer.mozilla.o
 const example2 = await context.newPage(); await example2.goto("https://example.com/?demo=1&utm_source=video#copy");
 await dashboard.bringToFront();
 
-async function banner(text, detail = "Watch the real Chrome tab strip above") {
+async function banner(text: string, detail = "Watch the real Chrome tab strip above") {
   await dashboard.evaluate(([text, detail]) => {
     document.querySelector("#browser-demo-banner")?.remove();
     const el = document.createElement("div"); el.id = "browser-demo-banner";
@@ -48,7 +52,7 @@ async function banner(text, detail = "Watch the real Chrome tab strip above") {
     document.body.appendChild(el);
   }, [text, detail]);
 }
-const wait = (ms) => dashboard.waitForTimeout(ms);
+const wait = (ms: number) => dashboard.waitForTimeout(ms);
 
 await banner("Before: ordinary ungrouped tabs", "The first tab is pinned; two Example tabs are duplicates");
 const startSignal = path.resolve("work/start-tab-strip-recording.signal");
@@ -75,11 +79,11 @@ await banner("Duplicate removed", "The example.com group now contains one tab; t
 await wait(3000);
 
 const survivingExample = context.pages().find((page) => page.url().includes("example.com/?demo=1"));
-await survivingExample.evaluate(() => { const el=document.createElement("div"); el.textContent="EXAMPLE.COM GROUP ACTIVE"; Object.assign(el.style,{position:"fixed",inset:"auto 10% 12%",zIndex:"99999",padding:"28px",background:"#101827ee",color:"#eaf0ff",border:"2px solid #7aa2ff",borderRadius:"18px",font:"800 34px system-ui",textAlign:"center"}); document.body.appendChild(el); });
+await survivingExample!.evaluate(() => { const el=document.createElement("div"); el.textContent="EXAMPLE.COM GROUP ACTIVE"; Object.assign(el.style,{position:"fixed",inset:"auto 10% 12%",zIndex:"99999",padding:"28px",background:"#101827ee",color:"#eaf0ff",border:"2px solid #7aa2ff",borderRadius:"18px",font:"800 34px system-ui",textAlign:"center"}); document.body.appendChild(el); });
 await iana.evaluate(() => { const el=document.createElement("div"); el.textContent="IANA.ORG ACTIVE — EXAMPLE.COM COLLAPSED"; Object.assign(el.style,{position:"fixed",inset:"auto 10% 12%",zIndex:"99999",padding:"28px",background:"#101827ee",color:"#eaf0ff",border:"2px solid #7aa2ff",borderRadius:"18px",font:"800 34px system-ui",textAlign:"center"}); document.body.appendChild(el); });
 const switchTabs = await dashboard.evaluate(() => chrome.tabs.query({ currentWindow:true }));
-const exampleTabId = switchTabs.find((t) => t.url?.includes("example.com/?demo=1"))?.id;
-const ianaTabId = switchTabs.find((t) => t.url?.includes("iana.org/domains/reserved"))?.id;
+const exampleTabId = switchTabs.find((t: any) => t.url?.includes("example.com/?demo=1"))?.id;
+const ianaTabId = switchTabs.find((t: any) => t.url?.includes("iana.org/domains/reserved"))?.id;
 await banner("Collapse on leave / expand on enter", "Watch the native group chips while the active tab moves between groups"); await wait(2200);
 await dashboard.evaluate((id) => chrome.tabs.update(id, { active:true }), exampleTabId); await wait(3000);
 await dashboard.evaluate((id) => chrome.tabs.update(id, { active:true }), ianaTabId); await wait(3800);

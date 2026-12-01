@@ -1,24 +1,26 @@
-import { test, expect, chromium } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs";
-import http from "node:http";
+import { extensionIdOf, extensionPath, launch, normalizeShortcut, startServers, type Servers } from "./harness";
 
-const extensionPath = path.resolve(process.env.TABBY_EXTENSION_PATH || "extension");
-let context, extensionId, server, origin, profilePath;
+// Test code drives the real chrome.* APIs inside extension pages, where types add nothing.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare const chrome: any;
+let context: BrowserContext, extensionId: string, servers: Servers, origin: string, profilePath: string;
 
-async function rpc(type, extra = {}) {
+async function rpc(type: string, extra: object = {}): Promise<any> {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
-  const response = await page.evaluate(([type, extra]) => chrome.runtime.sendMessage({ type, ...extra }), [type, extra]);
+  const response = await page.evaluate(([type, extra]: [string, object]) => chrome.runtime.sendMessage({ type, ...extra }), [type, extra] as [string, object]);
   await page.close();
   expect(response.ok, response.error).toBe(true);
   return response;
 }
 
-async function api(fn, arg) {
+async function api(fn: string, arg?: unknown): Promise<any> {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
-  const out = await page.evaluate(async ([fn, arg]) => {
+  const out = await page.evaluate(async ([fn, arg]: [string, any]) => {
     if (fn === "tabs") return chrome.tabs.query(arg);
     if (fn === "groups") return chrome.tabGroups.query(arg);
     if (fn === "windows") return chrome.windows.getAll({ populate:true, windowTypes:["normal"] });
@@ -28,29 +30,20 @@ async function api(fn, arg) {
     if (fn === "removeTabs") return chrome.tabs.remove(arg);
     if (fn === "storage") return chrome.storage.local.get(arg);
     if (fn === "setStorage") return chrome.storage.local.set(arg);
-  }, [fn, arg]);
+  }, [fn, arg] as [string, any]);
   await page.close(); return out;
 }
 
 test.beforeAll(async () => {
-  server = http.createServer((req, res) => {
-    const file = req.url?.startsWith("/links") ? "links.html" : req.url?.startsWith("/audio") ? "audio.html" : req.url?.startsWith("/b") ? "b.html" : "a.html";
-    res.writeHead(200, { "content-type":"text/html" }); res.end(fs.readFileSync(path.resolve("tests/fixtures", file)));
-  }).listen(0, "127.0.0.1");
-  await new Promise((resolve) => server.once("listening", resolve));
-  origin = `http://127.0.0.1:${server.address().port}`;
+  servers = await startServers();
+  origin = servers.origin;
+  fs.mkdirSync(path.resolve("work"), { recursive:true });
   profilePath = fs.mkdtempSync(path.resolve("work/e2e-profile-"));
-  context = await chromium.launchPersistentContext(profilePath, {
-    // New headless mode (channel "chromium") loads MV3 extensions without opening windows; TABBY_HEADED=1 to watch.
-    channel: "chromium", headless: process.env.TABBY_HEADED !== "1",
-    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, "--no-first-run", "--no-default-browser-check"]
-  });
-  let workers = context.serviceWorkers();
-  if (!workers.length) workers = [await context.waitForEvent("serviceworker")];
-  extensionId = new URL(workers[0].url()).host;
+  context = await launch(profilePath, servers);
+  extensionId = await extensionIdOf(context);
 });
 
-test.afterAll(async () => { await context?.close(); await new Promise((resolve) => server.close(resolve)); if (profilePath) fs.rmSync(profilePath, { recursive:true, force:true }); });
+test.afterAll(async () => { await context?.close(); await servers?.close(); if (profilePath) fs.rmSync(profilePath, { recursive:true, force:true }); });
 
 test("popup and dashboard render as real extension pages", async () => {
   const page = await context.newPage();
@@ -81,9 +74,9 @@ test("groups existing and newly opened tabs by domain and sorts group titles", a
   const titles = groups.map((g) => g.title); expect(titles).toEqual([...titles].sort((a,b) => a.localeCompare(b)));
   expect(titles).toContain("example.com"); expect(titles).toContain("iana.org"); expect(titles).toContain("127.0.0.1");
   expect(titles).toContain("𝕏"); expect(titles).not.toContain("x.com");
-  const orderedTabs = await api("tabs", { windowId:target }); const titleByGroup = new Map(groups.map((g) => [g.id, g.title]));
-  const groupOrder = [...new Set(orderedTabs.filter((t) => t.groupId >= 0).map((t) => titleByGroup.get(t.groupId)))];
-  expect(groupOrder).toEqual([...groupOrder].sort((a,b) => a.localeCompare(b)));
+  const orderedTabs = await api("tabs", { windowId:target }); const titleByGroup = new Map<number, string>(groups.map((g) => [g.id, g.title]));
+  const groupOrder: string[] = [...new Set<string>(orderedTabs.filter((t) => t.groupId >= 0).map((t) => titleByGroup.get(t.groupId) as string))];
+  expect(groupOrder).toEqual([...groupOrder].sort((a: string, b: string) => a.localeCompare(b)));
   const fresh = await context.newPage(); await fresh.goto(`${origin}/b`); await fresh.waitForTimeout(1200);
   const freshTab = (await api("tabs", {})).find((t) => t.url === `${origin}/b`); expect(freshTab.groupId).toBeGreaterThanOrEqual(0);
 });
@@ -115,7 +108,7 @@ test("protects a genuinely audible duplicate tab", async () => {
 test("Chrome assigns the organize and save-session keyboard shortcuts", async () => {
   const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
   const commands = await page.evaluate(() => chrome.commands.getAll());
-  const keys = Object.fromEntries(commands.map((c) => [c.name, c.shortcut]));
+  const keys: Record<string, string> = Object.fromEntries(commands.map((c: any) => [c.name, normalizeShortcut(c.shortcut)]));
   const mac = process.platform === "darwin";
   expect(keys["save-session"]).toBe(mac ? "⇧⌘S" : "Ctrl+Shift+S");
   expect(keys["organize-tabs"]).toBe(mac ? "⇧⌘X" : "Ctrl+Shift+X");
@@ -304,7 +297,7 @@ test("organize survives arbitrary tab-strip layouts and concurrent tab changes",
 test("unexpected errors are written to tabby_errors.json; user-facing ones are not", async () => {
   const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
   const result = await page.evaluate(async () => {
-    const created = new Promise((resolve) => chrome.downloads.onCreated.addListener(function on(item) {
+    const created = new Promise<any>((resolve) => chrome.downloads.onCreated.addListener(function on(item) {
       if (!item.url.startsWith("data:application/json")) return;
       chrome.downloads.onCreated.removeListener(on); resolve(item);
     }));
@@ -344,21 +337,28 @@ test("Organize Now merges, deduplicates, groups, and evaluates inactive collapse
   await control.close();
 });
 
-test("focus schedule boundaries execute in the real extension browser context", async () => {
+test("the worker evaluates the focus schedule against the browser's local clock", async () => {
+  // Schedule logic is unit-tested in tests/core.test.ts; this checks the built worker wires it to the real clock and settings.
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
-  const results = await page.evaluate(async () => {
-    const { isFocusScheduleActive } = await import(chrome.runtime.getURL("core.js"));
-    return [
-      isFocusScheduleActive(new Date(2026, 9, 26, 8, 59), "09:00", "17:00", [1]),
-      isFocusScheduleActive(new Date(2026, 9, 26, 9, 0), "09:00", "17:00", [1]),
-      isFocusScheduleActive(new Date(2026, 9, 26, 17, 0), "09:00", "17:00", [1]),
-      isFocusScheduleActive(new Date(2026, 9, 26, 22, 0), "22:00", "06:00", [1]),
-      isFocusScheduleActive(new Date(2026, 9, 27, 5, 59), "22:00", "06:00", [1]),
-      isFocusScheduleActive(new Date(2026, 9, 27, 6, 0), "22:00", "06:00", [1])
-    ];
+  const statusFor = (schedule: object) => page.evaluate(async (schedule) => {
+    const { settings = {} } = await chrome.storage.local.get("settings");
+    await chrome.storage.local.set({ settings: { ...settings, focusLimitEnabled: true, ...schedule } });
+    return chrome.runtime.sendMessage({ type: "focus-status" });
+  }, schedule);
+  const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const now = new Date(await page.evaluate(() => Date.now()));
+  const inAMinute = new Date(now.getTime() + 2 * 60_000), inTwoHours = new Date(now.getTime() + 2 * 3600_000);
+  const today = now.getDay(), notToday = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== today);
+  expect((await statusFor({ focusStart: "00:00", focusEnd: "00:00", focusDays: [today] })).active).toBe(true);
+  expect((await statusFor({ focusStart: "00:00", focusEnd: "00:00", focusDays: notToday })).active).toBe(false);
+  expect((await statusFor({ focusStart: hhmm(inAMinute), focusEnd: hhmm(inTwoHours), focusDays: [0, 1, 2, 3, 4, 5, 6] })).active).toBe(false);
+  const off = await statusFor({ focusStart: "00:00", focusEnd: "00:00", focusDays: [today], focusLimitEnabled: false });
+  expect([off.enabled, off.active]).toEqual([false, false]);
+  await page.evaluate(async () => {
+    const { settings = {} } = await chrome.storage.local.get("settings");
+    await chrome.storage.local.set({ settings: { ...settings, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] } });
   });
-  expect(results).toEqual([false, true, false, true, true, false]);
   await page.close();
 });
 
@@ -438,13 +438,10 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
   const work = fs.mkdtempSync(path.resolve("work/upgrade-"));
   const extDir = path.join(work, "ext"); fs.cpSync(extensionPath, extDir, { recursive: true });
   const manifestPath = path.join(extDir, "manifest.json"); const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  const launch = () => chromium.launchPersistentContext(path.join(work, "profile"), {
-    channel: "chromium", headless: process.env.TABBY_HEADED !== "1",
-    args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`, "--no-first-run", "--no-default-browser-check"]
-  });
-  const idOf = async (ctx) => new URL((ctx.serviceWorkers()[0] || await ctx.waitForEvent("serviceworker")).url()).host;
+  const relaunch = () => launch(path.join(work, "profile"), servers, extDir);
+  const idOf = extensionIdOf;
   fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: "2.0.0" }));
-  let ctx = await launch(); let id = await idOf(ctx);
+  let ctx = await relaunch(); let id = await idOf(ctx);
   let page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
   // Storage as a pre-2.1.1 install leaves it: user's settings saved, no migration marker.
   await page.evaluate(async (o) => {
@@ -453,7 +450,7 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
   }, new URL(origin).hostname);
   await ctx.close();
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-  ctx = await launch(); id = await idOf(ctx);
+  ctx = await relaunch(); id = await idOf(ctx);
   page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
   await expect.poll(async () => { const { settings } = await page.evaluate(() => chrome.storage.local.get("settings")); return [settings.focusLimitEnabled, settings.focusStart, settings.focusEnd, settings.focusDays.length]; }, { timeout: 10000 })
     .toEqual([true, "00:00", "00:00", 7]);
@@ -465,7 +462,7 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
   await ctx.close(); fs.rmSync(work, { recursive: true, force: true });
 });
 
-async function limitLocalhost(control) {
+async function limitLocalhost(control: Page) {
   const localIds = (await control.evaluate(() => chrome.tabs.query({}))).filter((tab) => (tab.pendingUrl || tab.url)?.startsWith(origin)).map((tab) => tab.id);
   if (localIds.length) await control.evaluate((ids) => chrome.tabs.remove(ids), localIds);
   await control.evaluate(async () => {
@@ -473,7 +470,7 @@ async function limitLocalhost(control) {
     await chrome.storage.local.set({ settings:{ ...settings, focusLimitEnabled:true, focusStart:"00:00", focusEnd:"00:00", focusDays:[0,1,2,3,4,5,6], focusDomains:["127.0.0.1"], autoOrganize:true, dedupeOnNavigate:true } });
   });
 }
-const localCount = async (control) => (await control.evaluate(() => chrome.tabs.query({}))).filter((tab) => (tab.pendingUrl || tab.url)?.startsWith(origin)).length;
+const localCount = async (control: Page) => (await control.evaluate(() => chrome.tabs.query({}))).filter((tab) => (tab.pendingUrl || tab.url)?.startsWith(origin)).length;
 
 test("Cmd/Ctrl-clicking links from a limited site opens at most 3 tabs on it", async () => {
   const control = await context.newPage(); await control.goto(`chrome-extension://${extensionId}/dashboard.html`);
@@ -522,3 +519,4 @@ test("with default settings, switching tabs collapses the group left and expands
   }
   await x.close(); await yt.close(); await control.close();
 });
+
