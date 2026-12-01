@@ -28,7 +28,7 @@ To restore incognito windows, turn on **Allow in Incognito** on Tabby's details 
 - **Organize** (popup button or `⌘⇧X`): merges your windows, removes duplicate tabs, groups and sorts tabs by site, and collapses groups you haven't used in a while.
 - **Groups tabs automatically** into native Chrome groups by site, alphabetically, with compact symbols for familiar sites (𝕏, ▶, 👽…).
 - **Collapses the group you leave** and expands the one you enter. `⌃⇧→` / `⌃⇧←` steps through every tab, including tabs inside collapsed groups.
-- **Focus tab limits**: during focus hours (all day by default), at most 3 tabs each on YouTube, Reddit, X, Instagram and TikTok. A fourth tab closes as soon as it opens. You choose the hours, days and sites.
+- **Focus tab limits** (off by default; turn on in Settings): during focus hours, at most 3 tabs each on the sites you list (YouTube, Reddit, X, Instagram and TikTok to start). A fourth tab closes as soon as it opens. You choose the hours, days and sites.
 - **Sessions** (`⌘⇧S`): save every window and restore all of them or a single window, each in its original regular or incognito mode. The **Saved** tab lists every URL you've saved, once each, and both lists export to CSV.
 - **Never closes** pinned tabs or tabs playing audio. Everything stays on your computer.
 
