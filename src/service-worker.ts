@@ -150,7 +150,9 @@ chrome.downloads.onChanged.addListener((delta) => {
 // not fire onInstalled for every way an unpacked folder is updated, so the worker also drops entries
 // from other versions whenever it starts.
 inBackground((chrome.storage.local.get("errorLog") as Promise<{ errorLog?: ErrorEntry[] }>).then(({ errorLog = [] }) => {
-  const current = errorLog.filter((entry) => entry.version === VERSION);
+  // Also drop what a stale pre-2.6.3 worker logs when a page asks its version: it does not know the
+  // message, and it reads the new manifest, so the entry carries the new version but is not a bug.
+  const current = errorLog.filter((entry) => entry.version === VERSION && entry.source !== "action:build-version");
   if (current.length !== errorLog.length) return chrome.storage.local.set({ errorLog: current }).then(writeErrorFile);
 }));
 chrome.runtime.onInstalled.addListener(({ reason }) => {

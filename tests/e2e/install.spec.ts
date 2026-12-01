@@ -162,6 +162,11 @@ async function staleWorkerScenario(makeOld: (code: string, file: string, version
     ctx = await launch(profile, servers, folder);
     expect(await ask(ctx, id, { type: "build-version" })).toEqual({ ok: true, version });
     expect(await ask(ctx, id, { type: "build-version" })).toEqual({ ok: true, version }); // no reload loop
+    const log = await ask(ctx, id, { type: "focus-status" }).then(async () => {
+      const page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
+      const entries = await page.evaluate(async () => (await chrome.storage.local.get("errorLog")).errorLog ?? []); await page.close(); return entries;
+    });
+    expect(log.map((e: { source: string; message: string }) => `${e.source}: ${e.message}`)).toEqual([]); // the update leaves no errors behind
   } finally {
     await ctx.close().catch(() => {});
     fs.rmSync(work, { recursive: true, force: true });
