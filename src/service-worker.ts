@@ -258,13 +258,13 @@ async function mergeWindows(targetWindowId: number): Promise<{ windows: number; 
       const regular = tabs.filter((t) => !t.pinned);
       for (const tab of pinned) {
         if (!tab.id) continue;
-        await chrome.tabs.move(tab.id, { windowId: targetId, index: -1 });
-        await chrome.tabs.update(tab.id, { pinned: true, muted: Boolean(tab.mutedInfo?.muted) });
+        const tabId = tab.id;
+        if (await unlessStripChanged(() => chrome.tabs.move(tabId, { windowId: targetId, index: -1 })) === null) continue;
+        await unlessStripChanged(() => chrome.tabs.update(tabId, { pinned: true, muted: Boolean(tab.mutedInfo?.muted) }));
         moved++;
       }
       const regularIds = regular.map((t) => t.id).filter((id): id is number => Boolean(id));
-      if (regularIds.length) {
-        await chrome.tabs.move(regularIds, { windowId: targetId, index: -1 });
+      if (regularIds.length && await unlessStripChanged(() => chrome.tabs.move(regularIds, { windowId: targetId, index: -1 })) !== null) {
         moved += regularIds.length;
       }
       windows++;
@@ -317,7 +317,7 @@ async function restoreWindow(savedWindow: Session["windows"][number], focused: b
   const tabs = await chrome.tabs.query({ windowId: win.id });
   for (let i = 0; i < tabs.length; i++) {
     const tabId = tabs[i]?.id;
-    if (tabId) await chrome.tabs.update(tabId, { pinned: savedWindow.tabs[i]?.pinned || false, muted: savedWindow.tabs[i]?.muted || false });
+    if (tabId) await unlessStripChanged(() => chrome.tabs.update(tabId, { pinned: savedWindow.tabs[i]?.pinned || false, muted: savedWindow.tabs[i]?.muted || false }));
   }
   await organizeWindow(win.id);
   return win.id;

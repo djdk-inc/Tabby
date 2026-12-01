@@ -5,6 +5,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 11 * * *" # nightly, ~3am Pacific: flake hunt + macOS
   workflow_dispatch:
 
 concurrency:
@@ -39,5 +41,35 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-traces
+          path: test-results/
+          retention-days: 14
+
+  nightly:
+    name: Nightly flake hunt (${{ matrix.os }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CI: "1"
+      TABBY_PROPERTY_RUNS: "50000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Property tests with 25x the inputs
+        run: bun run test:unit
+      - run: bunx playwright install --with-deps chromium
+      - name: Browser suite three times over, no retries
+        run: bun run build && bunx playwright test --repeat-each=3 --retries=0
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-traces-${{ matrix.os }}
           path: test-results/
           retention-days: 14

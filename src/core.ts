@@ -118,9 +118,15 @@ export function isWebUrl(url: string | undefined = ""): boolean {
   return /^https?:\/\//i.test(url);
 }
 
+/** Parses a web URL; null for anything Chrome could still report but URL cannot parse. */
+function parseWeb(raw: string | undefined): URL | null {
+  if (!isWebUrl(raw)) return null;
+  try { return new URL(raw as string); } catch { return null; }
+}
+
 export function canonicalUrl(raw: string, stripTracking = true): string {
-  if (!isWebUrl(raw)) return raw;
-  const url = new URL(raw);
+  const url = parseWeb(raw);
+  if (!url) return raw;
   url.hash = "";
   url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
   if (stripTracking) {
@@ -132,9 +138,10 @@ export function canonicalUrl(raw: string, stripTracking = true): string {
 }
 
 export function groupLabel(raw: string | undefined, mode: GroupingMode = "domain"): string | null {
-  if (!isWebUrl(raw)) return null;
-  const host = new URL(raw as string).hostname.toLowerCase().replace(/^www\./, "");
-  if (mode === "subdomain" || host === "localhost" || /^\d+(\.\d+){3}$/.test(host)) return host;
+  const url = parseWeb(raw);
+  if (!url) return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (mode === "subdomain" || host === "localhost" || /^\d+(\.\d+){3}$/.test(host) || host.startsWith("[")) return host;
   const parts = host.split(".");
   if (parts.length <= 2) return host;
   const suffix2 = parts.slice(-2).join(".");
@@ -177,8 +184,9 @@ export function normalizeFocusDomains(value: unknown = []): string[] {
 }
 
 export function restrictedDomainForUrl(raw: string | undefined, domains: unknown = []): string | null {
-  if (!isWebUrl(raw)) return null;
-  const host = new URL(raw as string).hostname.toLowerCase().replace(/^www\./, "");
+  const url = parseWeb(raw);
+  if (!url) return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
   return normalizeFocusDomains(domains).find((domain) => host === domain || host.endsWith(`.${domain}`)) || null;
 }
 
@@ -279,5 +287,5 @@ export function adjacentTabId(tabs: (TabLike & { id?: number; index: number })[]
   const ordered = [...tabs].sort((a, b) => a.index - b.index);
   const at = ordered.findIndex((tab) => tab.id === activeId);
   if (at < 0 || ordered.length < 2) return null;
-  return ordered[(at + step + ordered.length) % ordered.length]?.id ?? null;
+  return ordered[(((at + step) % ordered.length) + ordered.length) % ordered.length]?.id ?? null;
 }

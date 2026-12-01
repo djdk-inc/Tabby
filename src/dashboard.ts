@@ -98,7 +98,7 @@ async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K])
 all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[data-setting]").forEach((el) => el.onchange = async () => {
   const key = el.dataset.setting as keyof Settings;
   let value: Settings[keyof Settings] = el instanceof HTMLInputElement && el.type === "checkbox" ? el.checked
-    : el instanceof HTMLInputElement && el.type === "number" ? Number(el.value) : el.value;
+    : el instanceof HTMLInputElement && el.type === "number" ? validNumber(el, key) : el.value;
   if (key === "focusDomains") value = normalizeFocusDomains(value);
   await saveSetting(key, value);
   if (key === "focusDomains" && Array.isArray(value)) el.value = value.join("\n");
@@ -107,5 +107,11 @@ all<HTMLInputElement>("[data-focus-day]").forEach((el) => el.onchange = async ()
   const days = [...all<HTMLInputElement>("[data-focus-day]:checked")].map((day) => Number(day.dataset.focusDay));
   await saveSetting("focusDays", days);
 });
+// An emptied or out-of-range number field keeps a sane value instead of saving 0 or NaN.
+function validNumber(el: HTMLInputElement, key: keyof Settings): number {
+  const n = Number(el.value); const min = el.min === "" ? -Infinity : Number(el.min); const max = el.max === "" ? Infinity : Number(el.max);
+  if (el.value === "" || !Number.isFinite(n)) return Number(DEFAULTS[key]);
+  return Math.min(max, Math.max(min, n));
+}
 function esc(s = ""): string { return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!); }
 render();
