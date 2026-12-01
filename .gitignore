@@ -6,3 +6,4 @@ outputs/
 playwright-report/
 *.log
 dist/
+release/

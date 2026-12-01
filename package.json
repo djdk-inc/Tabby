@@ -9,6 +9,8 @@
     "test:unit": "bun test ./tests/unit",
     "evals": "bun evals/run.ts",
     "test:e2e": "bun run build && playwright test",
+    "package": "bun scripts/package.ts",
+    "test:release": "bun scripts/package.ts --test",
     "test": "bun run check && bun run typecheck && bun run test:unit && bun run evals && bun run test:e2e"
   },
   "devDependencies": {

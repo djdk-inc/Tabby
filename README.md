@@ -25,14 +25,22 @@ Tabby is a local-first Manifest V3 Chrome extension that consolidates the reques
 
 ## Install in Chrome
 
-1. Unzip `tabby-2.6.1.zip`.
-2. Open `chrome://extensions`.
-3. Turn on **Developer mode**.
-4. Click **Load unpacked**.
-5. Select the unzipped `tabby-2.6.1` folder—the folder containing `manifest.json`.
-6. Pin **Tabby** from Chrome's Extensions menu if you want one-click access.
+macOS or Linux, in Terminal:
 
-Chrome may show a warning for developer-mode extensions after a restart. This build is intentionally unpacked and has not been submitted to the Chrome Web Store.
+```sh
+curl -fsSL https://raw.githubusercontent.com/djdk-inc/tabby/main/install.sh | sh
+```
+
+Then, once:
+
+1. Open `chrome://extensions` in Chrome.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the folder the installer printed (`~/Tabby` by default; on macOS the path is already on your clipboard, so press `⌘⇧G` then `⌘V` in the dialog).
+4. Optional: pin **Tabby** from Chrome's Extensions menu.
+
+**Updating** is the same command. It replaces the folder's contents, and Tabby reloads itself into the new version, keeping your sessions and settings. Keep using the same folder, because Chrome ties Tabby's saved data to it. An existing install in `~/Downloads/tabby-1.1.1` is updated where it is.
+
+On Windows, download `tabby-X.Y.Z.zip` from the [latest release](https://github.com/djdk-inc/tabby/releases/latest), unzip it, and load that folder. Chrome may show a warning for developer-mode extensions after a restart; this build is not on the Chrome Web Store.
 
 Keyboard shortcuts on macOS:
 
@@ -65,6 +73,7 @@ bun install
 bunx playwright install chromium
 bun run test        # repo rules, strict typecheck, unit + property tests, evals, browser tests
 bun run evals       # score grouping, duplicate, focus and schedule decisions; fails on regressions
+bun run test:release  # package the release ZIP, unzip it, run the browser suite against it
 ```
 
 The browser suite (`bun run test:e2e`) builds `dist/` and launches an isolated Chromium profile with the real unpacked extension. It does not mock `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, or `chrome.storage`, and it needs no network: the real hosts it uses resolve to a local HTTPS server. It runs in Chromium's new headless mode (`channel: "chromium"`), which loads MV3 extensions without opening windows. Set `TABBY_HEADED=1` to watch it (this also runs the audible-tab test, because headless Chromium has no audio output), and `TABBY_CHROMIUM_PATH` to use a specific Chromium or Chrome for Testing binary. CI runs `bun run test` on every pull request, and nightly on Linux and macOS with the browser suite repeated 3× to catch flaky tests.
