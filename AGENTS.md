@@ -9,6 +9,7 @@
 - Tab-strip code tolerates the strip changing underneath it (tabs closing, groups vanishing, user dragging): a run skips the affected step rather than failing, and background listeners never leave uncaught rejections.
 - **Tabby has real users. Nothing goes straight to `main`.** Work happens on a branch and lands through a pull request that passes CI; the owner merges. Never push to or merge into `main` yourself.
 - `PRODUCT.md` lists every user-visible behavior. A PR that changes behavior updates it.
+- Product defaults that may need flipping live as feature flags in `src/flags.ts` (baked in at build time, overridable with `TABBY_FLAGS="name=true"`). Read flags through `FLAGS`; never hard-code the value elsewhere.
 
 ## Known errors
 

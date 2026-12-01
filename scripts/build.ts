@@ -3,6 +3,7 @@
 // the version is written).
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseFlags } from "../src/flags";
 
 const root = path.resolve(import.meta.dir, "..");
 export const outdir = path.join(root, "dist");
@@ -21,7 +22,9 @@ export async function build(): Promise<string> {
     splitting: false,
     // Unminified so stacks in tabby_errors.json point at readable code.
     minify: false,
-    naming: "[name].js"
+    naming: "[name].js",
+    // Feature flags for this build (src/flags.ts); TABBY_FLAGS="name=true,…" overrides the defaults.
+    define: { TABBY_BUILD_FLAGS: JSON.stringify(parseFlags(process.env.TABBY_FLAGS)) }
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);

@@ -29,7 +29,7 @@ function stageInstall(version: string) {
 // version on chrome://extensions changes without clicking reload.
 const extensionAlive = async (context: import("@playwright/test").BrowserContext, id: string) => {
   const probe = await context.newPage();
-  try { await probe.goto(`chrome-extension://${id}/dashboard.html`); return await probe.evaluate(() => chrome.runtime.getManifest().version); }
+  try { await probe.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 5000 }); return await probe.evaluate(() => chrome.runtime.getManifest().version); }
   catch { return null; } finally { await probe.close().catch(() => {}); }
 };
 
@@ -39,8 +39,12 @@ test("an install folder holding the running version never triggers a reload", as
   const context = await launch(path.join(work, "profile"), servers, folder);
   try {
     const id = await extensionIdOf(context);
+    const worker = context.serviceWorkers().find((w) => w.url().includes(id))!;
+    await worker.evaluate(() => { (self as any).reloadRequests = 0; chrome.runtime.reload = () => { (self as any).reloadRequests++; }; });
+    await worker.evaluate(() => chrome.alarms.create("inactive-collapse", { when: Date.now() + 50, periodInMinutes: 1 }));
     for (let i = 0; i < 3; i++) { const popup = await context.newPage(); await popup.goto(`chrome-extension://${id}/popup.html`); await popup.close(); }
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(await worker.evaluate(() => (self as any).reloadRequests)).toBe(0);
     expect(await extensionAlive(context, id)).toBe(version);
   } finally { await context.close(); fs.rmSync(work, { recursive: true, force: true }); }
 });
@@ -66,10 +70,14 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
     fs.cpSync(extensionPath, folder, { recursive: true, force: true });
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
-    // Opening the popup checks the folder and asks Chrome to reload Tabby.
-    const popup = await context.newPage();
-    await popup.goto(`chrome-extension://${id}/popup.html`).catch(() => {});
-    await expect.poll(() => extensionAlive(context, id), { timeout: 10_000 }).toBe(null);
+    // The running worker checks the folder on its per-minute alarm. Fire that alarm now and record the
+    // reload Tabby asks for. (A real chrome.runtime.reload() on an extension loaded by command-line flag
+    // unloads it in some Chromium builds, so the request is recorded here and the new version is
+    // verified on the next start below.)
+    const worker = context.serviceWorkers().find((w) => w.url().includes(id))!;
+    await worker.evaluate(() => { (self as any).reloadRequests = 0; chrome.runtime.reload = () => { (self as any).reloadRequests++; }; });
+    await worker.evaluate(() => chrome.alarms.create("inactive-collapse", { when: Date.now() + 50, periodInMinutes: 1 }));
+    await expect.poll(() => worker.evaluate(() => (self as any).reloadRequests), { timeout: 15_000 }).toBeGreaterThan(0);
     await context.close();
 
     // Chrome next starts the new version from the same folder: same ID, same storage.
@@ -88,20 +96,26 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
   }
 });
 
-test("a first install has defaults on and the popup works with no saved data", async () => {
+test("a first install has the focus limit off, the defaults set, and works with no saved data", async () => {
   const { work, folder } = stageInstall(JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8")).version);
   const context = await launch(path.join(work, "profile"), servers, folder);
   try {
     const id = await extensionIdOf(context);
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
-    await expect(popup.locator("#focusStatus")).toHaveText("Focus hours are active: up to 3 tabs per limited domain across all windows.");
+    // Off by default (feature flag focusLimitOnByDefault): a fourth tab on a listed site stays open.
+    await expect(popup.locator("#focusStatus")).toHaveText("Focus tab limits are off. Configure them in Settings.");
+    for (let i = 1; i <= 4; i++) await popup.evaluate((url) => chrome.tabs.create({ url, active: false }), `https://x.com/first-install-${i}`);
+    await expect.poll(async () => (await popup.evaluate(() => chrome.tabs.query({}))).filter((t: { url?: string; pendingUrl?: string }) => (t.pendingUrl || t.url || "").includes("first-install-")).length).toBe(4);
+    await popup.waitForTimeout(1500);
+    expect((await popup.evaluate(() => chrome.tabs.query({}))).filter((t: { url?: string; pendingUrl?: string }) => (t.pendingUrl || t.url || "").includes("first-install-")).length).toBe(4);
     const dash = await context.newPage();
     await dash.goto(`chrome-extension://${id}/dashboard.html`);
     await expect(dash.locator("#sessionList")).toContainText("No sessions yet.");
     await dash.getByRole("button", { name: "Saved" }).click();
     await expect(dash.locator("#savedCount")).toHaveText("0 URLs");
     await dash.getByRole("button", { name: "Settings" }).click();
+    await expect(dash.locator('[data-setting="focusLimitEnabled"]')).not.toBeChecked();
     await expect(dash.locator('[data-setting="focusDomains"]')).toHaveValue("youtube.com\nreddit.com\nx.com\ninstagram.com\ntiktok.com");
     expect(await dash.evaluate(async () => (await chrome.storage.local.get("errorLog")).errorLog ?? [])).toEqual([]);
   } finally {

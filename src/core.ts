@@ -1,3 +1,5 @@
+import { FLAGS } from "./flags";
+
 // Pure logic with non-obvious behavior. No chrome.* calls here: the service worker wires these
 // functions to the browser, and unit tests and evals import them directly.
 
@@ -62,7 +64,7 @@ export const DEFAULTS: Settings = {
   protectPinned: true,
   protectAudible: true,
   stripTracking: true,
-  focusLimitEnabled: true,
+  focusLimitEnabled: FLAGS.focusLimitOnByDefault,
   focusStart: "00:00",
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
@@ -72,8 +74,8 @@ export const DEFAULTS: Settings = {
 export const FOCUS_TAB_LIMIT = 3;
 
 // Before 2.1.0 focus limits defaulted to off, 09:00–17:00, weekdays. A schedule still equal to that
-// old default was never chosen, so it becomes all day, every day; if the switch was also untouched
-// (off), focus turns on. Any customized schedule or an explicit "off" with a custom schedule is kept.
+// old default was never chosen, so it becomes all day, every day. The on/off switch is kept, unless it
+// is off and the current default (feature flag focusLimitOnByDefault) is on. Custom schedules are kept.
 export function upgradeFocusDefaults<T extends Partial<Settings> | undefined>(settings: T): T {
   if (!settings) return settings;
   const oldSchedule = settings.focusStart === "09:00" && settings.focusEnd === "17:00" && JSON.stringify(settings.focusDays) === "[1,2,3,4,5]";

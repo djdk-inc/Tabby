@@ -1,11 +1,12 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
-  canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
+  DEFAULTS, canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
   addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded,
   type ErrorEntry, type MergeStep, type WindowLike
 } from "../../src/core";
 import { sessionsToCsv } from "../../src/export";
+import { FLAG_DEFAULTS, parseFlags } from "../../src/flags";
 
 test("domain and subdomain labels", () => {
   assert.equal(groupLabel("https://mail.google.com/a", "domain"), "google.com");
@@ -77,7 +78,8 @@ test("groups are in order only when alphabetical, contiguous, and before ungroup
 
 test("old default 9-5 weekday schedule moves to on/all-day/every-day; customized ones are kept", () => {
   const old = { focusLimitEnabled: false, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], groupingMode: "subdomain" as const };
-  assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
+  // An untouched "off" follows the current default, which the focusLimitOnByDefault flag sets.
+  assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: DEFAULTS.focusLimitEnabled, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   assert.deepEqual(upgradeFocusDefaults({ ...old, focusLimitEnabled: true }), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   const custom = { ...old, focusEnd: "18:00" };
   assert.equal(upgradeFocusDefaults(custom), custom);
@@ -107,3 +109,11 @@ test("focus limit counts every tab on the domain, including audible, pinned, and
   assert.equal(focusLimitExceeded(yt(4), "youtube.com", [...held, yt(5)], domains), null);
   assert.equal(focusLimitExceeded({ id: 4, url: "https://example.com" }, null, held, domains), null);
 });
+
+test("feature flags parse strictly: a typo or a non-boolean fails the build instead of shipping the default", () => {
+  assert.deepEqual(parseFlags(undefined), {});
+  assert.deepEqual(parseFlags(" focusLimitOnByDefault = true "), { focusLimitOnByDefault: true });
+  assert.throws(() => parseFlags("focusLimitOnByDefualt=true"), /Unknown feature flag/);
+  assert.throws(() => parseFlags("focusLimitOnByDefault=yes"), /must be true or false/);
+});
+

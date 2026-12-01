@@ -65,7 +65,8 @@ The popup then reports what happened: *"Merged N windows, removed N duplicates, 
 ## 7. Focus tab limits
 
 - During focus hours, at most **3 tabs per limited domain**, counted across all regular windows. A fourth tab on that domain **closes as soon as it opens**.
-- **Defaults**: on, all day, every day, for `youtube.com`, `reddit.com`, `x.com`, `instagram.com`, `tiktok.com`.
+- **Off by default** (since 2.7.0, set by the feature flag `focusLimitOnByDefault` in `src/flags.ts`). Turn it on in Settings. When on, the default schedule is all day, every day, for `youtube.com`, `reddit.com`, `x.com`, `instagram.com`, `tiktok.com`.
+- **Existing installs**: a user who has ever saved a setting has their on/off choice stored and keeps it. A user who never opened Settings follows the new default, so the limit turns off.
 - **Schedule**: start and end time (local time) and weekdays.
   - Equal times mean all day.
   - Overnight ranges (e.g. 22:00–06:00) run into the next morning and belong to the starting day.
@@ -77,7 +78,7 @@ The popup then reports what happened: *"Merged N windows, removed N duplicates, 
   - Several links opened at once (e.g. Cmd-click ×5) are checked one at a time, so only 3 stay.
   - The limit keeps working after Chrome restarts or Tabby reloads.
 - The popup shows the current state: active, off, or on but outside hours (with the schedule).
-- **Upgrade rule**: a schedule still at the pre-2.1 default (09:00–17:00 weekdays, never customized) moves to all day, every day, and turns on. A customized schedule is kept.
+- **Upgrade rule**: a schedule still at the pre-2.1 default (09:00–17:00 weekdays, never customized) moves to all day, every day. Its on/off switch is kept, and an untouched "off" follows the current default. A customized schedule is kept.
 
 ## 8. Sessions
 
@@ -112,7 +113,7 @@ The popup then reports what happened: *"Merged N windows, removed N duplicates, 
 
 | Setting | Default |
 |---|---|
-| Enable focus tab limits | on |
+| Enable focus tab limits | **off** (feature flag `focusLimitOnByDefault`) |
 | Active hours / days | 00:00–00:00 (all day), every day |
 | Limited domains | youtube.com, reddit.com, x.com, instagram.com, tiktok.com |
 | Organize existing and new tabs automatically | on |
@@ -156,7 +157,15 @@ Chrome can leave a suggested shortcut unassigned if it conflicts with another on
 - The installer refuses a download that isn't Tabby or is corrupt, and never overwrites a folder holding another extension. An existing install in `~/Downloads/tabby-1.1.1` is updated where it is.
 - Not on the Chrome Web Store. Chrome may warn about developer-mode extensions after a restart.
 
-## 15. Privacy and permissions
+## 15. Feature flags
+
+Product switches live in `src/flags.ts` and are baked into each build. A build can override them, e.g. `TABBY_FLAGS="focusLimitOnByDefault=true" bun run build`; an unknown flag name or a non-boolean value fails the build.
+
+| Flag | Default | Effect |
+|---|---|---|
+| `focusLimitOnByDefault` | `false` | Whether focus tab limits are on for users who have not chosen |
+
+## 16. Privacy and permissions
 
 - All settings, sessions, and the error log live in `chrome.storage.local`. Nothing is sent anywhere.
 - Permissions:
@@ -165,7 +174,7 @@ Chrome can leave a suggested shortcut unassigned if it conflicts with another on
   - `alarms`: per-minute collapse and update check
   - `downloads`: only to write `tabby_errors.json`
 
-## 16. Known gaps
+## 17. Known gaps
 
 Measured by `bun run evals` (see `evals/baseline.json`):
 
