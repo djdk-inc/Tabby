@@ -2,32 +2,38 @@
 
 ## Development
 
-- `extension/` is the whole product: plain MV3 JavaScript, no build step, loaded unpacked.
-- Work is committed and pushed straight to `main`: no feature branches or pull requests. The remote holds only `main`.
-- Logic with non-obvious behavior lives as pure functions in `extension/core.js`; the service worker only wires those functions to `chrome.*` APIs.
+- **TypeScript only.** Never write JavaScript unless there is no way around it; `bun run check` fails on any `.js`/`.mjs`/`.cjs` file. The one exception is `install.sh`, which is shell because the person installing has no Bun.
+- **Bun is the toolchain**: `bun install`, `bun run …`, `bun test`. Lockfile is `bun.lock`.
+- `src/` is the extension's TypeScript; `public/` holds the manifest (no version), HTML, CSS and icons. `bun run build` bundles each page and the service worker into `dist/`, the loadable unpacked extension.
+- Logic with non-obvious behavior lives as pure functions in `src/core.ts`; the service worker only wires those functions to `chrome.*` APIs.
 - Tab-strip code tolerates the strip changing underneath it (tabs closing, groups vanishing, user dragging): a run skips the affected step rather than failing, and background listeners never leave uncaught rejections.
+- **Tabby has real users. Nothing goes straight to `main`.** Work happens on a branch and lands through a pull request that passes CI; the owner merges. Never push to or merge into `main` yourself.
+- `PRODUCT.md` lists every user-visible behavior. A PR that changes behavior updates it.
 
 ## Known errors
 
 - Tabby records every unexpected failure (service worker, message handlers, background listeners, extension pages) and mirrors the log to `~/Downloads/tabby_errors.json`. Each entry has `message`, `source`, `stack`, `version`, `count`, `firstSeen`, and `lastSeen`; repeats share one entry.
-- Expected, explained outcomes (`UserFacingError` in `extension/errors.js`) and tab-strip races that Tabby recovers from are not errors and stay out of the log.
+- Expected, explained outcomes (`UserFacingError` in `src/errors.ts`) and tab-strip races that Tabby recovers from are not errors and stay out of the log.
 - The log starts empty on each version update, so the file lists only errors seen since the installed release.
 - "Fix the known errors" means: every entry in `~/Downloads/tabby_errors.json` has a test that reproduces it and now passes, the fix ships in a new release, and that release is installed into the user's unpacked Tabby folder. An entry that is not a bug becomes a `UserFacingError` or a recovered race instead.
 
 ## Testing
 
-- Browser tests never take over the user's screen: Playwright runs Chromium's new headless mode (`channel: "chromium"`). A visible browser runs only when someone asks to watch (`TABBY_HEADED=1`).
-- Browser tests load the real unpacked extension and drive real `chrome.*` APIs; nothing is mocked.
+`bun run test` is the whole gate, and CI runs it on every PR. Done means it passes.
+
+- **Repo rules** (`bun run check`) and **strict types** (`bun run typecheck`).
+- **Unit tests** (`tests/unit/`, `bun test`) cover only pure logic whose behavior is not obvious from the code. Tests that restate config, constants, or library behavior are not kept.
+- **Property tests** (`tests/unit/properties.test.ts`) check invariants over thousands of seeded random inputs, garbage included. A failure prints its seed; `TABBY_SEED=<seed>` reproduces it. Nightly CI runs 25× the inputs.
+- **Evals** (`evals/`) score Tabby's decisions (grouping, duplicates, focus limit, schedule, saved list) on a realistic corpus written as the user would judge it. Expected values are *correct* behavior, so known gaps stay visible; `evals/baseline.json` records which cases pass. Any case that passed and now fails is a regression and fails CI. When a change makes a case pass, run `bun run evals --update` in the same PR. Every reported wrong grouping, missed duplicate, or wrongly closed tab becomes an eval case.
+- **Browser tests** (`tests/e2e/`) load the real built extension and drive real `chrome.*` APIs; nothing is mocked. They never take over the user's screen: Playwright runs Chromium's new headless mode (`channel: "chromium"`), and a visible browser runs only when someone asks to watch (`TABBY_HEADED=1`). They never touch the network: real hosts used in tests (example.com, iana.org, x.com) resolve to a local HTTPS server (`tests/e2e/harness.ts`).
+- **Installer tests** run `install.sh` for real against local ZIPs in throwaway home folders.
 - A reported bug gets a test that fails before the fix and passes after it. Races get a randomized test (see the tab-strip layout test).
-- Unit tests (`npm run test:unit`) cover only pure logic whose behavior is not obvious from the code. Tests that restate config, constants, or library behavior are not kept.
-- Behavior automation cannot reach is named as untested in the PR, with a short manual check. Today that is incognito: automation cannot turn on **Allow in Incognito**.
-- Done means `npm run test:unit` and `npm run test:e2e` both pass.
+- Behavior automation cannot reach is named as untested in the PR, with a short manual check. Today that is: incognito (automation cannot turn on **Allow in Incognito**), and Tabby reloading into a new version from its folder (Chrome unloads rather than reloads an extension loaded by command-line flag).
 
 ## Releases
 
-- Every distributable build increments the semantic version: patch for fixes, minor for backward-compatible features, major for breaking changes. Docs- or test-only commits do not.
-- One version string appears in `extension/manifest.json`, `package.json`, `package-lock.json`, the README install steps, the ZIP filenames, and the `vMAJOR.MINOR.PATCH` tag.
-- `README.md` is the only documentation and always describes the current behavior; there are no release-notes or test-report files.
-- A release is a GitHub release on the tag with `tabby-X.Y.Z.zip` (root folder `tabby-X.Y.Z/` holding `manifest.json`) and `tabby-source-X.Y.Z.zip` (`git archive` of the tag). Its description is a few lines of what changed.
-- The user's Chrome loads Tabby unpacked from `~/Downloads/tabby-1.1.1` (the folder name is historical: renaming it changes the extension ID and drops stored data). Installing a release means replacing that folder's contents with the extracted ZIP. Tabby notices the newer manifest on disk and reloads itself (`extension/self-update.js`: on worker start, every minute, and whenever the popup or dashboard opens). The install is confirmed when `~/Downloads/tabby_errors.json` shows the new `version`.
-- The install ZIP is extracted and the browser suite passes against it (`TABBY_EXTENSION_PATH=<extracted folder>`) before it is published. A published ZIP is never replaced.
+- Every distributable build increments the semantic version: patch for fixes, minor for backward-compatible features, major for breaking changes. Docs- or test-only changes do not.
+- The version is written in one place, `package.json`; the build stamps it into `dist/manifest.json`. It also appears in the ZIP filenames and the `vMAJOR.MINOR.PATCH` tag. The README never pins a version.
+- `README.md` describes the current behavior for users, `PRODUCT.md` lists every feature in detail; there are no release-notes or test-report files.
+- `bun run package` writes `release/tabby-X.Y.Z.zip` (root folder `tabby-X.Y.Z/` holding `manifest.json`) and `release/tabby-source-X.Y.Z.zip` (`git archive`). `bun run test:release` unzips the install ZIP and runs the browser suite against it; it must pass before publishing. A release is a GitHub release on the tag with both ZIPs, made after the release PR is merged, with a few lines of what changed. A published ZIP is never replaced.
+- Users install and update with `install.sh` (it reads the latest release). The owner's Chrome loads Tabby unpacked from `~/Downloads/tabby-1.1.1` (the folder name is historical: renaming it changes the extension ID and drops stored data), and the installer updates that folder in place. Tabby notices the newer manifest on disk and reloads itself (`src/self-update.ts`: on worker start, every minute, and whenever the popup or dashboard opens). The install is confirmed when `~/Downloads/tabby_errors.json` shows the new `version`.

@@ -5,7 +5,7 @@ import fs from "node:fs";
 const root = path.resolve("work/original-unpacked");
 const output = [];
 
-async function launch(folder) {
+async function launch(folder: string) {
   const extensionPath = path.join(root, folder);
   const context = await chromium.launchPersistentContext(path.resolve(`work/original-profile-${folder}-${process.pid}`), {
     headless:false, args:[`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`, "--no-first-run"]
@@ -62,7 +62,7 @@ async function observeWindowMerger() {
 }
 
 for (const fn of [observeTabOrganizer, observeSessionBuddy, observeWindowMerger]) {
-  try { await fn(); } catch (error) { output.push({ extension:fn.name, browserUI:false, error:error.message }); }
+  try { await fn(); } catch (error) { output.push({ extension:fn.name, browserUI:false, error:(error as Error).message }); }
 }
 fs.writeFileSync("work/original-observations.json", JSON.stringify(output, null, 2));
 console.log(JSON.stringify(output, null, 2));
