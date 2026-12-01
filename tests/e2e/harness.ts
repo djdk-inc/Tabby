@@ -89,25 +89,19 @@ export function normalizeShortcut(shortcut = ""): string {
   return shortcut.replace(/ Arrow\b/g, "");
 }
 
-// Starts Chrome on an install folder and returns once the extension runs `version`. After a folder
-// update, Chrome may keep the old worker code; Tabby then reloads itself, which unloads an
-// automation-loaded extension until the next start, so this restarts Chrome once when needed.
+// Starts Chrome on an updated install folder with the new code running. Chrome caches an extension's
+// service worker script in the profile ("Service Worker"), and after a folder update plus a restart it
+// can keep running the cached old code; Tabby then reloads itself (see the stale-worker tests). What
+// happens to an automation-loaded extension after that reload differs between Chromium builds, so tests
+// that are about something else start from the state the fix produces: the cache cleared, new code running.
 export async function launchUpdated(profilePath: string, servers: Pick<Servers, "httpsPort">, folder: string, id: string, version: string): Promise<BrowserContext> {
-  for (let attempt = 0; ; attempt++) {
-    const context = await launch(profilePath, servers, folder);
-    const page = await context.newPage();
-    let running: string | null = null;
-    for (let i = 0; i < 10 && running === null; i++) {
-      try {
-        await page.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 3000 });
-        const answer = await page.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: "build-version" }));
-        running = answer?.ok ? answer.version : null;
-      } catch { running = null; }
-      if (running === null) await new Promise((r) => setTimeout(r, 500));
-    }
-    await page.close().catch(() => {});
-    if (running === version) return context;
-    await context.close();
-    if (attempt >= 1) throw new Error(`Tabby ${version} did not come up from ${folder} (running: ${running})`);
-  }
+  fs.rmSync(path.join(profilePath, "Default", "Service Worker"), { recursive: true, force: true });
+  const context = await launch(profilePath, servers, folder);
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 10_000 });
+    const answer = await page.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: "build-version" }));
+    if (answer?.version !== version) throw new Error(`expected Tabby ${version} running from ${folder}, got ${JSON.stringify(answer)}`);
+  } finally { await page.close().catch(() => {}); }
+  return context;
 }
