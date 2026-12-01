@@ -4,7 +4,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { extensionIdOf, extensionPath, launch, startServers, type Servers } from "./harness";
+import { extensionIdOf, extensionPath, launch, launchUpdated, startServers, type Servers } from "./harness";
 
 declare const chrome: any;
 let servers: Servers;
@@ -19,6 +19,11 @@ function stageInstall(version: string) {
   const manifestPath = path.join(folder, "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version }));
+  // The build stamps its version into the code too; an old install has old code, not just an old manifest.
+  for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".js"))) {
+    const p = path.join(folder, file);
+    fs.writeFileSync(p, fs.readFileSync(p, "utf8").replaceAll(`"${manifest.version}"`, JSON.stringify(version)));
+  }
   return { work, folder, manifest, manifestPath };
 }
 
@@ -80,8 +85,10 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
     await expect.poll(() => worker.evaluate(() => (self as any).reloadRequests), { timeout: 15_000 }).toBeGreaterThan(0);
     await context.close();
 
-    // Chrome next starts the new version from the same folder: same ID, same storage.
-    context = await launch(profile, servers, folder);
+    // Chrome next starts the new version from the same folder: same ID, same storage. If Chrome kept the
+    // old worker code, Tabby reloads it on start (see the stale-worker tests), which in automation unloads
+    // the extension until the following start.
+    context = await launchUpdated(profile, servers, folder, id, manifest.version);
     expect(await extensionIdOf(context)).toBe(id);
     const after = await context.newPage();
     await after.goto(`chrome-extension://${id}/dashboard.html`);
@@ -116,4 +123,68 @@ test("a first install has defaults on and works with no saved data", async () =>
     await context.close();
     fs.rmSync(work, { recursive: true, force: true });
   }
+});
+
+// After a folder update followed by a browser restart, Chrome can report the new manifest while still
+// running the old service worker code. These two tests build an "old" copy of Tabby, update the folder
+// while Chrome is closed, and check the stale worker is replaced: by the worker itself (2.6.3+ code
+// knows its own version) or by the popup (older workers cannot say which version they are).
+async function staleWorkerScenario(makeOld: (code: string, file: string, version: string) => string, trigger: (ctx: import("@playwright/test").BrowserContext, id: string) => Promise<void>) {
+  const version = JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8")).version;
+  fs.mkdirSync(path.resolve("work"), { recursive: true });
+  const work = fs.mkdtempSync(path.resolve("work/stale-"));
+  const folder = path.join(work, "tabby"), profile = path.join(work, "profile");
+  fs.cpSync(extensionPath, folder, { recursive: true });
+  for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".js") || f === "manifest.json")) {
+    const p = path.join(folder, file);
+    fs.writeFileSync(p, makeOld(fs.readFileSync(p, "utf8"), file, version));
+  }
+  const ask = async (ctx: import("@playwright/test").BrowserContext, id: string, msg: object) => {
+    const page = await ctx.newPage();
+    try { await page.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 5000 }); return await page.evaluate((m) => chrome.runtime.sendMessage(m), msg); }
+    catch { return null; } finally { await page.close().catch(() => {}); }
+  };
+  let ctx = await launch(profile, servers, folder);
+  try {
+    const id = await extensionIdOf(ctx);
+    const before = await ask(ctx, id, { type: "focus-status" });
+    expect(before?.ok).toBe(true);
+    await ctx.close();
+
+    fs.cpSync(extensionPath, folder, { recursive: true, force: true }); // the update, while Chrome is closed
+    ctx = await launch(profile, servers, folder);
+    await trigger(ctx, id);
+    // The stale worker is reloaded: here Chrome either brings the new code up or unloads the extension
+    // until the next start (automation-loaded extensions); either way the old code is gone.
+    await expect.poll(async () => { const r = await ask(ctx, id, { type: "build-version" }); return r === null || r.version === version; }, { timeout: 15_000 }).toBe(true);
+    await ctx.close();
+
+    ctx = await launch(profile, servers, folder);
+    expect(await ask(ctx, id, { type: "build-version" })).toEqual({ ok: true, version });
+    expect(await ask(ctx, id, { type: "build-version" })).toEqual({ ok: true, version }); // no reload loop
+  } finally {
+    await ctx.close().catch(() => {});
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+test("a worker left running old code after an update and restart reloads itself into the new code", async () => {
+  await staleWorkerScenario((code, _file, version) => code.replaceAll(`"${version}"`, '"0.0.1"'), async () => {});
+});
+
+test("a worker too old to report its version (before 2.6.3) is replaced when the popup opens", async () => {
+  await staleWorkerScenario((code, file, version) => {
+    let old = code.replaceAll(`"${version}"`, '"0.0.1"');
+    if (file === "service-worker.js") {
+      // Before 2.6.3 the worker neither knew its own version nor answered "build-version".
+      old = old.replace('var BUILD_VERSION = "0.0.1";', "var BUILD_VERSION = null;").replace(/case "build-version":[\s\S]*?\n(\s*)case /, "$1case ");
+      if (old.includes('case "build-version"')) throw new Error("could not strip build-version from the old worker");
+    }
+    // Pages before 2.6.3 did not check the worker's version either.
+    if (file === "popup.js" || file === "dashboard.js") old = old.replace('type: "build-version"', 'type: "focus-status"');
+    return old;
+  }, async (ctx, id) => {
+    const popup = await ctx.newPage();
+    await popup.goto(`chrome-extension://${id}/popup.html`, { timeout: 5000 }).catch(() => {});
+  });
 });

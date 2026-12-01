@@ -2,9 +2,9 @@ import { DEFAULTS, normalizeFocusDomains, savedUrls, type SavedFilter, type Save
 import { reportPageErrors } from "./errors";
 import { savedToCsv, sessionsToCsv } from "./export";
 import type { Response } from "./messages";
-import { reloadIfFolderUpdated } from "./self-update";
+import { reloadIfWorkerStale } from "./self-update";
 reportPageErrors("dashboard");
-reloadIfFolderUpdated();
+reloadIfWorkerStale();
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const all = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelectorAll<T>(s);

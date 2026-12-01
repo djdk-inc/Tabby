@@ -1,8 +1,8 @@
 import { reportPageErrors } from "./errors";
-import { reloadIfFolderUpdated } from "./self-update";
+import { reloadIfWorkerStale } from "./self-update";
 import type { FocusStatus, Response } from "./messages";
 reportPageErrors("popup");
-reloadIfFolderUpdated();
+reloadIfWorkerStale();
 const status = document.querySelector<HTMLElement>("#status")!;
 const focusStatus = document.querySelector<HTMLElement>("#focusStatus")!;
 // Organize = merge windows, remove duplicates, group and sort, collapse inactive groups.

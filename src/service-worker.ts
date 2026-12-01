@@ -5,7 +5,7 @@ import {
 } from "./core";
 import { UserFacingError } from "./errors";
 import type { FocusStatus } from "./messages";
-import { reloadIfFolderUpdated } from "./self-update";
+import { BUILD_VERSION, reloadIfFolderUpdated } from "./self-update";
 
 type Tab = chrome.tabs.Tab;
 type GroupColor = `${chrome.tabGroups.Color}`;
@@ -146,7 +146,13 @@ chrome.downloads.onChanged.addListener((delta) => {
   chrome.downloads.erase({ id: delta.id });
 });
 
-// A new version starts a fresh log: fixed errors disappear, unfixed ones get logged again.
+// A new version starts a fresh log: fixed errors disappear, unfixed ones get logged again. Chrome does
+// not fire onInstalled for every way an unpacked folder is updated, so the worker also drops entries
+// from other versions whenever it starts.
+inBackground((chrome.storage.local.get("errorLog") as Promise<{ errorLog?: ErrorEntry[] }>).then(({ errorLog = [] }) => {
+  const current = errorLog.filter((entry) => entry.version === VERSION);
+  if (current.length !== errorLog.length) return chrome.storage.local.set({ errorLog: current }).then(writeErrorFile);
+}));
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason !== "update") return;
   inBackground(chrome.storage.local.set({ errorLog: [] }).then(writeErrorFile));
@@ -365,6 +371,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       case "restore-window": return restoreSessionWindow(String(message.id), Number(message.index));
       case "log-error": await recordError({ message: message.message, stack: message.stack }, message.source || "page"); return {};
       case "focus-status": return focusStatus();
+      case "build-version": return { version: BUILD_VERSION };
       case "delete-session": {
         const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
         await chrome.storage.local.set({ sessions: sessions.filter((x) => x.id !== message.id) }); return { deleted: 1 };

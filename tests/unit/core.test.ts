@@ -6,6 +6,7 @@ import {
   type ErrorEntry, type MergeStep, type WindowLike
 } from "../../src/core";
 import { sessionsToCsv } from "../../src/export";
+import { reloadReason } from "../../src/self-update";
 
 test("domain and subdomain labels", () => {
   assert.equal(groupLabel("https://mail.google.com/a", "domain"), "google.com");
@@ -108,3 +109,12 @@ test("focus limit counts every tab on the domain, including audible, pinned, and
   assert.equal(focusLimitExceeded({ id: 4, url: "https://example.com" }, null, held, domains), null);
 });
 
+
+test("self-update reloads for a newer folder, or for code that is not the folder's version, never otherwise", () => {
+  assert.equal(reloadReason("2.7.0", "2.6.1", "2.6.1"), "folder-updated");
+  assert.equal(reloadReason("2.7.0", "2.7.0", "2.6.1"), "stale-code");  // manifest updated, old worker code kept
+  assert.equal(reloadReason("2.7.0", "2.7.0", undefined), "stale-code"); // worker too old to report its version
+  assert.equal(reloadReason("2.7.0", "2.7.0", "2.7.0"), null);
+  assert.equal(reloadReason("2.7.0", "2.7.0", null), null);              // unbuilt source
+  assert.equal(reloadReason(undefined, "2.7.0", "2.6.1"), null);         // manifest unreadable: do nothing
+});

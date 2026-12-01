@@ -88,3 +88,26 @@ export async function extensionIdOf(context: BrowserContext): Promise<string> {
 export function normalizeShortcut(shortcut = ""): string {
   return shortcut.replace(/ Arrow\b/g, "");
 }
+
+// Starts Chrome on an install folder and returns once the extension runs `version`. After a folder
+// update, Chrome may keep the old worker code; Tabby then reloads itself, which unloads an
+// automation-loaded extension until the next start, so this restarts Chrome once when needed.
+export async function launchUpdated(profilePath: string, servers: Pick<Servers, "httpsPort">, folder: string, id: string, version: string): Promise<BrowserContext> {
+  for (let attempt = 0; ; attempt++) {
+    const context = await launch(profilePath, servers, folder);
+    const page = await context.newPage();
+    let running: string | null = null;
+    for (let i = 0; i < 10 && running === null; i++) {
+      try {
+        await page.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 3000 });
+        const answer = await page.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: "build-version" }));
+        running = answer?.ok ? answer.version : null;
+      } catch { running = null; }
+      if (running === null) await new Promise((r) => setTimeout(r, 500));
+    }
+    await page.close().catch(() => {});
+    if (running === version) return context;
+    await context.close();
+    if (attempt >= 1) throw new Error(`Tabby ${version} did not come up from ${folder} (running: ${running})`);
+  }
+}
