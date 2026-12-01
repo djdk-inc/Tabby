@@ -6,9 +6,10 @@ import path from "node:path";
 import { parseFlags } from "../src/flags";
 
 const root = path.resolve(import.meta.dir, "..");
-export const outdir = path.join(root, "dist");
+export const defaultOutdir = path.join(root, "dist");
+export const outdir = defaultOutdir;
 
-export async function build(): Promise<string> {
+export async function build({ outdir = defaultOutdir, flags = process.env.TABBY_FLAGS }: { outdir?: string; flags?: string } = {}): Promise<string> {
   const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
   rmSync(outdir, { recursive: true, force: true });
   mkdirSync(outdir, { recursive: true });
@@ -25,7 +26,7 @@ export async function build(): Promise<string> {
     naming: "[name].js",
     // The code knows which version it is, so a page or worker can tell stale code apart (src/self-update.ts).
     // Feature flags for this build (src/flags.ts); TABBY_FLAGS="name=true,…" overrides the defaults.
-    define: { TABBY_BUILD_VERSION: JSON.stringify(version), TABBY_BUILD_FLAGS: JSON.stringify(parseFlags(process.env.TABBY_FLAGS)) }
+    define: { TABBY_BUILD_VERSION: JSON.stringify(version), TABBY_BUILD_FLAGS: JSON.stringify(parseFlags(flags)) }
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
@@ -55,6 +56,8 @@ export function referencedFiles(manifest: Record<string, any>): string[] {
 }
 
 if (import.meta.main) {
-  const version = await build();
-  console.log(`Built Tabby ${version} into ${path.relative(process.cwd(), outdir) || "."}/`);
+  // TABBY_OUTDIR builds elsewhere (tests build flag variants without touching dist/).
+  const target = process.env.TABBY_OUTDIR ? path.resolve(process.env.TABBY_OUTDIR) : defaultOutdir;
+  const version = await build({ outdir: target });
+  console.log(`Built Tabby ${version} into ${path.relative(process.cwd(), target) || "."}/`);
 }

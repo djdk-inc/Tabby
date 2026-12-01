@@ -79,7 +79,7 @@ test("groups are in order only when alphabetical, contiguous, and before ungroup
 
 test("old default 9-5 weekday schedule moves to on/all-day/every-day; customized ones are kept", () => {
   const old = { focusLimitEnabled: false, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], groupingMode: "subdomain" as const };
-  // An untouched "off" follows the current default, which the focusLimitOnByDefault flag sets.
+  // An untouched "off" follows the current default, which the focusLimitEnabled flag sets.
   assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: DEFAULTS.focusLimitEnabled, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   assert.deepEqual(upgradeFocusDefaults({ ...old, focusLimitEnabled: true }), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   const custom = { ...old, focusEnd: "18:00" };
@@ -123,7 +123,7 @@ test("self-update reloads for a newer folder, or for code that is not the folder
 
 test("feature flags parse strictly: a typo or a non-boolean fails the build instead of shipping the default", () => {
   assert.deepEqual(parseFlags(undefined), {});
-  assert.deepEqual(parseFlags(" focusLimitOnByDefault = true "), { focusLimitOnByDefault: true });
-  assert.throws(() => parseFlags("focusLimitOnByDefualt=true"), /Unknown feature flag/);
-  assert.throws(() => parseFlags("focusLimitOnByDefault=yes"), /must be true or false/);
+  assert.deepEqual(parseFlags(" focusLimitEnabled = true , dedupeOnNavigate=false"), { focusLimitEnabled: true, dedupeOnNavigate: false });
+  assert.throws(() => parseFlags("focusLimitEnabeld=true"), /Unknown feature flag/);
+  assert.throws(() => parseFlags("focusLimitEnabled=yes"), /must be true or false/);
 });

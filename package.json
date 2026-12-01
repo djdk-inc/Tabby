@@ -1,6 +1,6 @@
 {
   "name": "tabby",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "private": true,
   "scripts": {
     "build": "bun scripts/build.ts",
@@ -11,7 +11,8 @@
     "test:e2e": "bun run build && playwright test",
     "package": "bun scripts/package.ts",
     "test:release": "bun scripts/package.ts --test",
-    "test": "bun run check && bun run typecheck && bun run test:unit && bun run evals && bun run test:e2e"
+    "test": "bun run check && bun run typecheck && bun run test:unit && bun run evals && bun run test:e2e",
+    "flags:docs": "bun scripts/flags-docs.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",
