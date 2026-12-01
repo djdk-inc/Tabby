@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     name: Check, types, unit, evals, browser, release ZIP
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # pinned: Playwright must support the OS; bump deliberately
     timeout-minutes: 30
     env:
       CI: "1"
@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
