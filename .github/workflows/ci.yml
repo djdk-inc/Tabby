@@ -32,10 +32,10 @@ jobs:
         run: bun run typecheck
       - name: Unit and property tests
         run: bun run test:unit
-      - name: Evals (fails on any regression against evals/baseline.json)
-        run: bun run evals
       - name: Install Chromium
         run: bunx playwright install --with-deps chromium
+      - name: Evals in the real extension (fails on any regression against evals/baseline.json)
+        run: bun run evals
       - name: Browser tests (real extension, real chrome.* APIs, no network)
         run: bun run test:e2e
       - name: Browser tests against the packaged release ZIP
