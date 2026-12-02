@@ -29,7 +29,8 @@
 - **Browser tests** (`tests/e2e/`) load the real built extension and drive real `chrome.*` APIs; nothing is mocked. They never take over the user's screen: Playwright runs Chromium's new headless mode (`channel: "chromium"`), and a visible browser runs only when someone asks to watch (`TABBY_HEADED=1`). They never touch the network: real hosts used in tests (example.com, iana.org, x.com) resolve to a local HTTPS server (`tests/e2e/harness.ts`).
 - **Installer tests** run `install.sh` for real against local ZIPs in throwaway home folders; `tests/e2e/install.spec.ts` checks an in-place folder update keeps sessions, settings and the extension ID.
 - A reported bug gets a test that fails before the fix and passes after it. Races get a randomized test (see the tab-strip layout test).
-- Behavior automation cannot reach is named as untested in the PR, with a short manual check. Today that is: incognito (automation cannot turn on **Allow in Incognito**), and Tabby reloading into a new version from its folder (Chrome unloads rather than reloads an extension loaded by automation).
+- **Real Chrome tests** (`tests/chrome/update.ts`, `bun run test:chrome`) take the path users take: Google Chrome itself, `install.sh`, and the published previous release (its download is the suite's only network access). Tabby is installed with `Extensions.loadUnpacked`, which Chrome treats like **Load unpacked**, so it reloads itself instead of unloading. The suite checks the live update with no click, the update-while-closed restart, the error log and `tabby_errors.json`, and incognito save and restore after a real click on **Allow in Incognito**. It runs headless; `TABBY_HEADED=1` to watch. CI runs it on every PR. Behavior that only shows in real Chrome (its own download handling, for one) gets its test here.
+- Behavior automation cannot reach is named as untested in the PR, with a short manual check. Today nothing is on that list.
 
 ## Releases
 

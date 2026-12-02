@@ -55,6 +55,29 @@ jobs:
           path: work/evals.json
           retention-days: 30
 
+  real-chrome:
+    name: Real Google Chrome update path (install.sh, live update, restart, incognito)
+    runs-on: ubuntu-24.04 # ships Google Chrome stable
+    timeout-minutes: 15
+    env:
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: google-chrome --version
+      - name: Published release -> this build, in real Chrome
+        run: bun run test:chrome
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-chrome
+          path: test-results/chrome/
+          retention-days: 14
+
   nightly:
     name: Nightly flake hunt (${{ matrix.os }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
