@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Check, types, unit, evals, browser
+    name: Check, types, unit, evals, browser, release ZIP
     runs-on: ubuntu-24.04 # pinned: Playwright must support the OS; bump deliberately
     timeout-minutes: 30
     env:
@@ -38,6 +38,8 @@ jobs:
         run: bunx playwright install --with-deps chromium
       - name: Browser tests (real extension, real chrome.* APIs, no network)
         run: bun run test:e2e
+      - name: Browser tests against the packaged release ZIP
+        run: bun run test:release
       - name: Upload failure traces
         if: failure()
         uses: actions/upload-artifact@v4
