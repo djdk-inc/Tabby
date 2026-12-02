@@ -30,6 +30,7 @@ To restore incognito windows, turn on **Allow in Incognito** on Tabby's details 
 - **Collapses the group you leave** and expands the one you enter. `⌃⇧→` / `⌃⇧←` steps through every tab, including tabs inside collapsed groups.
 - **Focus tab limits** (off by default; turn on in Settings): during focus hours, at most 3 tabs each on the sites you list (YouTube, Reddit, X, Instagram and TikTok to start). A fourth tab closes as soon as it opens. You choose the hours, days and sites.
 - **Sessions** (`⌘⇧S`): save every window and restore all of them or a single window, each in its original regular or incognito mode. The **Saved** tab lists every URL you've saved, once each, and both lists export to CSV.
+- **Duplicates**: Organize removes duplicate tabs; automatic removal whenever a tab navigates is off by default (turn on in Settings).
 - **Never closes** pinned tabs or tabs playing audio. Everything stays on your computer.
 
 The complete feature list, with every default and rule, is in [PRODUCT.md](PRODUCT.md).

@@ -8,7 +8,7 @@
 - Logic with non-obvious behavior lives as pure functions in `src/core.ts`; the service worker only wires those functions to `chrome.*` APIs.
 - Tab-strip code tolerates the strip changing underneath it (tabs closing, groups vanishing, user dragging): a run skips the affected step rather than failing, and background listeners never leave uncaught rejections.
 - `PRODUCT.md` lists every user-visible behavior. A PR that changes behavior updates it.
-- Product defaults that may need flipping live as feature flags in `src/flags.ts` (baked in at build time, overridable with `TABBY_FLAGS="name=true"`). Read flags through `FLAGS`; never hard-code the value elsewhere.
+- **Every feature that can be switched on or off has one flag** in `src/flags.ts` (`FLAG_REGISTRY`); the flag is its default for users who have not chosen. Settings defaults, build overrides (`TABBY_FLAGS="name=true"`), the flipped-build browser test, and the PRODUCT.md table (`bun run flags:docs`) all derive from the registry. The compiler rejects an on/off setting without a flag, and `bun run check` fails when the PRODUCT.md table is stale. Read flags through `FLAGS`; never hard-code a default. Saving a setting stores only that choice, so untouched settings keep following their flags.
 - **Tabby has real users. Nothing goes straight to `main`.** Work happens on a branch and lands through a pull request that passes CI; the owner merges. Never push to or merge into `main` yourself.
 
 ## Known errors

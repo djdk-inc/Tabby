@@ -119,7 +119,7 @@ test("a first install has the focus limit off, the other defaults on, and works 
     const id = await extensionIdOf(context);
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
-    // Off by default (feature flag focusLimitOnByDefault): a fourth tab on a listed site stays open.
+    // Off by default (feature flag focusLimitEnabled): a fourth tab on a listed site stays open.
     await expect(popup.locator("#focusStatus")).toHaveText("Focus tab limits are off. Configure them in Settings.");
     const onX = async () => (await popup.evaluate(() => chrome.tabs.query({}))).filter((t: { url?: string; pendingUrl?: string }) => (t.pendingUrl || t.url || "").includes("first-install-")).length;
     for (let i = 1; i <= 4; i++) await popup.evaluate((url) => chrome.tabs.create({ url, active: false }), `https://x.com/first-install-${i}`);

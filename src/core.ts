@@ -1,27 +1,23 @@
-import { FLAGS } from "./flags";
+import { FLAGS, type FlagName, type Flags } from "./flags";
 
 // Pure logic with non-obvious behavior. No chrome.* calls here: the service worker wires these
 // functions to the browser, and unit tests and evals import them directly.
 
 export type GroupingMode = "domain" | "subdomain";
 
-export interface Settings {
-  autoOrganize: boolean;
+// Every on/off setting is a feature with a flag (src/flags.ts); the compiler enforces it below.
+export type Settings = Flags & {
   groupingMode: GroupingMode;
-  useSiteIcons: boolean;
-  collapseInactive: boolean;
-  collapseOnLeave: boolean;
   inactiveMinutes: number;
-  dedupeOnNavigate: boolean;
-  protectPinned: boolean;
-  protectAudible: boolean;
-  stripTracking: boolean;
-  focusLimitEnabled: boolean;
   focusStart: string;
   focusEnd: string;
   focusDays: number[];
   focusDomains: string[];
-}
+};
+type BooleanKeys<T> = { [K in keyof T]: T[K] extends boolean ? K : never }[keyof T];
+// Fails to compile if an on/off setting is added without a flag in FLAG_REGISTRY.
+const everyToggleHasAFlag: Exclude<BooleanKeys<Settings>, FlagName> extends never ? true : never = true;
+void everyToggleHasAFlag;
 
 /** The subset of chrome.tabs.Tab the pure logic reads; tests build these by hand. */
 export interface TabLike {
@@ -53,18 +49,11 @@ export interface ErrorEntry {
   lastSeen: string;
 }
 
+// Every on/off setting's default is its feature flag (src/flags.ts); the rest are plain defaults.
 export const DEFAULTS: Settings = {
-  autoOrganize: true,
+  ...FLAGS,
   groupingMode: "domain",
-  useSiteIcons: true,
-  collapseInactive: true,
-  collapseOnLeave: true,
   inactiveMinutes: 30,
-  dedupeOnNavigate: true,
-  protectPinned: true,
-  protectAudible: true,
-  stripTracking: true,
-  focusLimitEnabled: FLAGS.focusLimitOnByDefault,
   focusStart: "00:00",
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
@@ -75,7 +64,7 @@ export const FOCUS_TAB_LIMIT = 3;
 
 // Before 2.1.0 focus limits defaulted to off, 09:00–17:00, weekdays. A schedule still equal to that
 // old default was never chosen, so it becomes all day, every day. The on/off switch is kept, unless it
-// is off and the current default (feature flag focusLimitOnByDefault) is on. Custom schedules are kept.
+// is off and the current default (feature flag focusLimitEnabled) is on. Custom schedules are kept.
 export function upgradeFocusDefaults<T extends Partial<Settings> | undefined>(settings: T): T {
   if (!settings) return settings;
   const oldSchedule = settings.focusStart === "09:00" && settings.focusEnd === "17:00" && JSON.stringify(settings.focusDays) === "[1,2,3,4,5]";

@@ -92,7 +92,9 @@ function downloadCsv(text: string, name: string): void {
 }
 async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
   const data = await chrome.storage.local.get("settings") as { settings?: Partial<Settings> };
-  await chrome.storage.local.set({ settings: { ...DEFAULTS, ...(data.settings || {}), [key]: value } });
+  // Store only what the user chose: every setting they never touched keeps following its default
+  // (its feature flag), so a later release can change a default for them.
+  await chrome.storage.local.set({ settings: { ...(data.settings || {}), [key]: value } });
   $("#settingsStatus").textContent = "Saved.";
 }
 all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[data-setting]").forEach((el) => el.onchange = async () => {
