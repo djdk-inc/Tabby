@@ -1,8 +1,3 @@
-// Repo rules that a test cannot express, checked in CI:
-//  - TypeScript only: no hand-written .js/.mjs/.cjs anywhere in the repo (dist/ is build output).
-//  - The PRODUCT.md feature-flags table matches src/flags.ts.
-//  - The version is written once, in package.json; the build stamps it into the manifest.
-//  - README install steps never pin a version (install.sh always fetches the right one).
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { $ } from "bun";
@@ -21,7 +16,6 @@ const manifest = JSON.parse(readFileSync(path.join(root, "public/manifest.json")
 if (manifest.version) problems.push("public/manifest.json has a version; it belongs only in package.json (the build adds it)");
 
 const readme = readFileSync(path.join(root, "README.md"), "utf8");
-// tabby-1.1.1 is the historical install folder name, not a version pin.
 const pinned = readme.match(/tabby-(?!1\.1\.1\b)\d+\.\d+\.\d+/g);
 if (pinned) problems.push(`README.md pins a version (${[...new Set(pinned)].join(", ")}); point at install.sh instead`);
 

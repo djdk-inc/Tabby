@@ -1,6 +1,3 @@
-// Builds the loadable unpacked extension into dist/: TypeScript from src/ bundled per page,
-// static files copied from public/, and the version stamped from package.json (the one place
-// the version is written).
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseFlags } from "../src/flags";
@@ -21,11 +18,8 @@ export async function build({ outdir = defaultOutdir, flags = process.env.TABBY_
     target: "browser",
     format: "esm",
     splitting: false,
-    // Unminified so stacks in tabby_errors.json point at readable code.
     minify: false,
     naming: "[name].js",
-    // The code knows which version it is, so a page or worker can tell stale code apart (src/self-update.ts).
-    // Feature flags for this build (src/flags.ts); TABBY_FLAGS="name=true,…" overrides the defaults.
     define: { TABBY_BUILD_VERSION: JSON.stringify(version), TABBY_BUILD_FLAGS: JSON.stringify(parseFlags(flags)) }
   });
   if (!result.success) {
@@ -43,7 +37,6 @@ export async function build({ outdir = defaultOutdir, flags = process.env.TABBY_
   return version;
 }
 
-// Every file the manifest points at, so a rename never ships a broken extension.
 export function referencedFiles(manifest: Record<string, any>): string[] {
   const files = new Set<string>();
   const icons = (o?: Record<string, string>) => Object.values(o || {}).forEach((f) => files.add(f));
@@ -56,7 +49,6 @@ export function referencedFiles(manifest: Record<string, any>): string[] {
 }
 
 if (import.meta.main) {
-  // TABBY_OUTDIR builds elsewhere (tests build flag variants without touching dist/).
   const target = process.env.TABBY_OUTDIR ? path.resolve(process.env.TABBY_OUTDIR) : defaultOutdir;
   const version = await build({ outdir: target });
   console.log(`Built Tabby ${version} into ${path.relative(process.cwd(), target) || "."}/`);

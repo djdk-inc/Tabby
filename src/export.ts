@@ -21,14 +21,11 @@ export function sessionsToCsv(sessions: Session[]): string {
   return rows.map((row) => row.map(csvCell).join(",")).join("\n");
 }
 
-// Saved URLs as CSV: one row per URL, with which kinds of window it was saved from.
 export function savedToCsv(entries: SavedUrl[]): string {
   const rows: unknown[][] = [["url", "title", "incognito", "regular"], ...entries.map((e) => [e.url, e.title || "", e.incognito, e.regular])];
   return rows.map((row) => row.map(csvCell).join(",")).join("\n");
 }
 
-// Spreadsheet apps run a cell starting with = + - @ (or tab/CR) as a formula; a saved page title
-// is untrusted text, so such cells get a leading apostrophe.
 function csvCell(value: unknown): string {
   let text = String(value ?? "");
   if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;

@@ -49,12 +49,10 @@ async function render(): Promise<void> {
   const { sessions, cfg } = await stored();
   const saved = savedUrls(sessions, savedFilter, cfg.stripTracking);
   $("#savedCount").textContent = `${saved.length} URL${saved.length === 1 ? "" : "s"}`;
-  // Opens in incognito only when the URL was never saved from a regular window.
   $("#savedList").innerHTML = saved.length ? saved.map((e) => `<li><a href="${esc(e.url)}" data-session-url data-incognito="${e.incognito && !e.regular}" title="${esc(e.title)}">${esc(e.url)}</a>${e.incognito ? `<span class="badge">Incognito</span>` : ""}</li>`).join("") : `<li class="muted">No saved URLs${savedFilter === "all" ? "" : ` from ${savedFilter} windows`}.</li>`;
   const openKeys = new Set([...all<HTMLDetailsElement>("#sessionList details[open]")].map((d) => d.dataset.key));
   $("#sessionList").innerHTML = sessions.length ? sessions.map(sessionHtml).join("") : `<div class="card muted">No sessions yet.</div>`;
   all<HTMLDetailsElement>("#sessionList details").forEach((d) => { d.open = openKeys.has(d.dataset.key); });
-  // Buttons sit inside <summary>; stop the click from also toggling the row.
   const onButton = (sel: string, fn: (d: DOMStringMap) => Promise<unknown>) => all(sel).forEach((b) => b.onclick = (e) => {
     e.preventDefault(); e.stopPropagation(); $("#sessionStatus").textContent = ""; fn(b.dataset).catch(showSessionError);
   });
@@ -92,8 +90,6 @@ function downloadCsv(text: string, name: string): void {
 }
 async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
   const data = await chrome.storage.local.get("settings") as { settings?: Partial<Settings> };
-  // Store only what the user chose: every setting they never touched keeps following its default
-  // (its feature flag), so a later release can change a default for them.
   await chrome.storage.local.set({ settings: { ...(data.settings || {}), [key]: value } });
   $("#settingsStatus").textContent = "Saved.";
 }
@@ -109,7 +105,6 @@ all<HTMLInputElement>("[data-focus-day]").forEach((el) => el.onchange = async ()
   const days = [...all<HTMLInputElement>("[data-focus-day]:checked")].map((day) => Number(day.dataset.focusDay));
   await saveSetting("focusDays", days);
 });
-// An emptied or out-of-range number field keeps a sane value instead of saving 0 or NaN.
 function validNumber(el: HTMLInputElement, key: keyof Settings): number {
   const n = Number(el.value); const min = el.min === "" ? -Infinity : Number(el.min); const max = el.max === "" ? Infinity : Number(el.max);
   if (el.value === "" || !Number.isFinite(n)) return Number(DEFAULTS[key]);

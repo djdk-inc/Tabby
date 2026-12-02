@@ -5,7 +5,6 @@ reportPageErrors("popup");
 reloadIfWorkerStale();
 const status = document.querySelector<HTMLElement>("#status")!;
 const focusStatus = document.querySelector<HTMLElement>("#focusStatus")!;
-// Organize = merge windows, remove duplicates, group and sort, collapse inactive groups.
 document.querySelector<HTMLButtonElement>("#organize")!.addEventListener("click", async () => {
   status.textContent = "Working…";
   const r = await chrome.runtime.sendMessage({ type: "organize-all" }) as Response<{ windows: number; removed: number; tabs: number; collapsed: number }>;

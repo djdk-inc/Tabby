@@ -42,9 +42,6 @@ async function focusStatus(cfg: Settings | null = null, now = new Date()): Promi
   };
 }
 
-// Each tab's limited domain as last seen (null when on none), so a tab moving around inside a
-// domain is told apart from one entering it. Session storage survives service-worker restarts.
-// A tab with no entry yet is one this worker never saw open; its first navigation is only recorded.
 type LimitResult = { closed: false } | { closed: true; domain: string };
 async function enforceTabLimit(tab: Tab, { created = false } = {}): Promise<LimitResult> {
   const tabId = tab?.id;
@@ -63,8 +60,6 @@ async function enforceTabLimit(tab: Tab, { created = false } = {}): Promise<Limi
   return { closed: true, domain };
 }
 
-// A Tabby reload (self-update) or browser restart empties session storage. Recording every open tab
-// before any check runs means a tab already open then still counts as entering a domain later.
 async function seedFocusTabDomains(): Promise<void> {
   if ((await chrome.storage.session.get("focusTabDomains") as { focusTabDomains?: TabDomains }).focusTabDomains) return;
   const { focusDomains } = await settings();
@@ -73,7 +68,6 @@ async function seedFocusTabDomains(): Promise<void> {
 }
 focusLimitQueue = seedFocusTabDomains().catch(() => {});
 
-// Checks run one at a time in event order, so a burst of new tabs sees each earlier close.
 function queueFocusLimitCheck(tab: Tab, options?: { created?: boolean }): Promise<LimitResult> {
   const next = focusLimitQueue.then(() => enforceTabLimit(tab, options));
   focusLimitQueue = next.catch(() => {});
@@ -81,8 +75,6 @@ function queueFocusLimitCheck(tab: Tab, options?: { created?: boolean }): Promis
 }
 
 chrome.runtime.onInstalled.addListener(() => inBackground(initialize()));
-// One-time settings migration, run whenever the worker starts until it has run once. Not tied to
-// onInstalled, which Chrome does not fire for every way an unpacked folder gets updated.
 inBackground((chrome.storage.local.get(["settings", "migrations"]) as Promise<{ settings?: Partial<Settings>; migrations?: Record<string, boolean> }>).then(({ settings, migrations = {} }) => {
   if (migrations.focusDefaults21) return;
   const upgraded = upgradeFocusDefaults(settings);
@@ -90,9 +82,6 @@ inBackground((chrome.storage.local.get(["settings", "migrations"]) as Promise<{ 
 }));
 chrome.runtime.onStartup.addListener(() => inBackground(initialize()));
 
-// Tabs and groups can change while Tabby works (user closes a tab, a duplicate is removed,
-// a link opens into a group). These Chrome errors mean "the strip moved under us"; the
-// next organize pass converges, so the step is skipped instead of failing the whole run.
 const TAB_STRIP_RACES = ["No tab with id", "No group with id", "No window with id", "in the middle of another group", "Tabs cannot be edited right now"];
 async function unlessStripChanged<T>(step: () => Promise<T>): Promise<T | null> {
   try { return await step(); } catch (error) {
@@ -100,8 +89,6 @@ async function unlessStripChanged<T>(step: () => Promise<T>): Promise<T | null> 
     throw error;
   }
 }
-// Error log: every unexpected failure is kept in storage and mirrored to
-// <Downloads>/tabby_errors.json so known errors can be fixed later.
 const ERROR_FILE = "tabby_errors.json";
 const VERSION = chrome.runtime.getManifest().version;
 let errorLogQueue = Promise.resolve();
@@ -121,9 +108,6 @@ function recordError(error: unknown, source: string): Promise<void> {
   return errorLogQueue;
 }
 
-// Every change to the log goes through this one debounced write. Two downloads of tabby_errors.json
-// started together race in Chrome: one is cancelled and the other never finishes, so the file keeps
-// the old version and a temp file is left in Downloads (seen on update, when two cleanups both wrote).
 function scheduleErrorFile(): void {
   clearTimeout(errorFileTimer);
   errorFileTimer = setTimeout(() => writeErrorFile().catch((e) => console.warn("Tabby could not write error file:", e?.message)), 2000);
@@ -146,19 +130,13 @@ async function writeErrorFile(): Promise<number> {
   return id;
 }
 
-// Keep the file but drop it from Chrome's download history.
 chrome.downloads.onChanged.addListener((delta) => {
   if (!erasingDownloads.has(delta.id) || delta.state?.current !== "complete") return;
   erasingDownloads.delete(delta.id);
   chrome.downloads.erase({ id: delta.id });
 });
 
-// A new version starts a fresh log: fixed errors disappear, unfixed ones get logged again. Chrome does
-// not fire onInstalled for every way an unpacked folder is updated, so the worker also drops entries
-// from other versions whenever it starts.
 inBackground((chrome.storage.local.get("errorLog") as Promise<{ errorLog?: ErrorEntry[] }>).then(({ errorLog = [] }) => {
-  // Also drop what a stale pre-2.6.3 worker logs when a page asks its version: it does not know the
-  // message, and it reads the new manifest, so the entry carries the new version but is not a bug.
   const current = errorLog.filter((entry) => entry.version === VERSION && entry.source !== "action:build-version");
   if (current.length !== errorLog.length) return chrome.storage.local.set({ errorLog: current }).then(scheduleErrorFile);
 }));
@@ -170,7 +148,6 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 self.addEventListener("unhandledrejection", (event) => recordError(event.reason, "unhandled"));
 self.addEventListener("error", (event) => recordError(event.error || event.message, "uncaught"));
 
-// Background listeners are best-effort; failures go to the error log, never uncaught.
 function inBackground(promise: Promise<unknown>, source = "background"): void {
   promise.catch((error) => recordError(error, source));
 }
@@ -197,17 +174,12 @@ async function organizeWindow(windowId: number | undefined): Promise<{ groups: n
       const [label, tabIds] = sorted[i]!;
       const prior = existing.get(label);
       await unlessStripChanged(async () => {
-        // Without createProperties.windowId Chrome creates the group in the focused window and moves the
-        // tabs there (across profiles that throws "Tabs can only be moved between windows in the same profile").
         const groupId = await chrome.tabs.group(prior ? { tabIds: tabIds as [number, ...number[]], groupId: prior.id } : { tabIds: tabIds as [number, ...number[]], createProperties: { windowId } });
         await chrome.tabGroups.update(groupId, { title: label, color: COLORS[i % COLORS.length] as chrome.tabGroups.Color });
       });
     }
-    // Alphabetical order: move groups last-to-first to just after the pinned tabs. That spot is
-    // always a group boundary, so no index is precomputed against a strip that may change.
     const groups = await chrome.tabGroups.query({ windowId });
     const titleOf = new Map(groups.map((g) => [g.id, g.title]));
-    // Leave an already-sorted strip alone so repeated passes never visibly reshuffle tabs.
     if (groupsInOrder(await chrome.tabs.query({ windowId }), (id) => titleOf.get(id) ?? undefined)) return { groups: groups.length, tabs: [...buckets.values()].reduce((n, ids) => n + ids.length, 0) };
     groups.sort((a, b) => (b.title || "").localeCompare(a.title || ""));
     for (const group of groups) {
@@ -320,7 +292,6 @@ async function findSession(id: string): Promise<Session> {
   return session;
 }
 
-// Reopens a saved window in the mode it was saved in (incognito or regular).
 async function restoreWindow(savedWindow: Session["windows"][number], focused: boolean): Promise<number | null> {
   const urls = savedWindow.tabs.map((t) => t.url);
   if (!urls.length) return null;
@@ -354,7 +325,6 @@ async function restoreSessionWindow(id: string, index: number): Promise<{ window
   return { windows: (await restoreWindow(savedWindow, true)) ? 1 : 0 };
 }
 
-// Activating a tab in a collapsed group expands it; the activation listener collapses the group left behind.
 async function cycleTab(windowId: number, step: number): Promise<{ activated: number | null }> {
   const tabs = await chrome.tabs.query({ windowId });
   const target = adjacentTabId(tabs, tabs.find((tab) => tab.active)?.id, Number(step) || 0);
@@ -443,7 +413,6 @@ function queueActivation(windowId: number, work: () => Promise<void>): void {
   next.finally(() => { if (activationQueues.get(windowId) === next) activationQueues.delete(windowId); });
 }
 chrome.tabs.onActivated.addListener((info) => queueActivation(info.windowId, () => handleTabActivated(info)));
-// The active tab joining a group (Organize, the user dragging it) makes that the group a later switch leaves.
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (!("groupId" in change) || !tab.active) return;
   queueActivation(tab.windowId, async () => {
@@ -458,7 +427,6 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   reloadIfFolderUpdated();
 });
 reloadIfFolderUpdated();
-// Brief ✓ on the toolbar icon so a keyboard save is visible.
 async function flashSaved(): Promise<void> {
   await chrome.action.setBadgeBackgroundColor({ color: "#2e7d32" });
   await chrome.action.setBadgeText({ text: "✓" });
