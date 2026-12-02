@@ -27,7 +27,7 @@ const CHROME = process.env.TABBY_CHROME_PATH || (process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : "/usr/bin/google-chrome");
 const RELOAD_WAIT_MS = 120_000; // Tabby checks its folder every minute
-const SHOTS = path.join(root, "test-results", "chrome");
+const SHOTS = path.join(root, "work", "chrome"); // not test-results/: Playwright clears that when it starts
 
 const t0 = Date.now();
 const note = (msg: string) => console.log(`+${Math.round((Date.now() - t0) / 1000)}s ${msg}`);

@@ -75,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: real-chrome
-          path: test-results/chrome/
+          path: work/chrome/
           retention-days: 14
 
   nightly:
