@@ -45,25 +45,7 @@ The complete feature list, with every default and rule, is in [PRODUCT.md](PRODU
 
 If Chrome leaves one unassigned because of a conflict, set it at `chrome://extensions/shortcuts`.
 
-## Develop
+## More
 
-TypeScript throughout, built and tested with [Bun](https://bun.sh).
-
-```sh
-bun install
-bunx playwright install chromium
-bun run test          # everything below, in order
-```
-
-| Command | What it checks |
-|---|---|
-| `bun run check` | Repo rules: TypeScript only, the version lives only in `package.json` |
-| `bun run typecheck` | Strict TypeScript over the extension, tests, evals and scripts |
-| `bun run test:unit` | Unit tests, seeded property tests over thousands of random inputs, and the installer run against local ZIPs |
-| `bun run evals` | Scores Tabby's grouping, duplicate, focus and schedule decisions on a realistic corpus; fails on any regression against `evals/baseline.json` |
-| `bun run test:e2e` | Builds `dist/` and runs the real extension in headless Chromium with real `chrome.*` APIs and no network |
-| `bun run test:release` | Packages the release ZIP, unzips it, and runs the browser suite against exactly what ships |
-
-`bun run build` writes the loadable extension to `dist/`. Set `TABBY_HEADED=1` to watch the browser tests (this also runs the audible-tab test), and `TABBY_CHROMIUM_PATH` to use a specific Chromium or Chrome for Testing binary. CI runs the whole gate on every pull request, and nightly on Linux and macOS with three repeats to catch flaky tests.
-
-Project conventions for people and agents are in [AGENTS.md](AGENTS.md).
+- [PRODUCT.md](PRODUCT.md): every feature, default and rule.
+- [AGENTS.md](AGENTS.md): building, testing and releasing Tabby.
