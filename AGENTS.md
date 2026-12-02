@@ -12,6 +12,7 @@ Read the owner's directives first: https://github.com/djdk-inc/development
 - Non-obvious logic is pure functions in `src/core.ts`. The service worker only wires them to `chrome.*` APIs.
 - Tab-strip code survives the strip changing under it: skip the affected step, never fail. Background listeners never leave uncaught rejections.
 - A PR that changes user-visible behavior updates `PRODUCT.md`.
+- Least privilege. Add a permission only when a feature can't work without it. Prefer an optional permission, asked when the user turns the feature on. List each permission and its use in `PRODUCT.md` §16.
 - Every on/off feature has one flag in `src/flags.ts` (`FLAG_REGISTRY`). Read flags through `FLAGS`; never hard-code a default. After a flag change, run `bun run flags:docs`.
 
 ## Testing
