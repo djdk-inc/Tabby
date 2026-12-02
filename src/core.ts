@@ -1,11 +1,7 @@
 import { FLAGS, type FlagName, type Flags } from "./flags";
 
-// Pure logic with non-obvious behavior. No chrome.* calls here: the service worker wires these
-// functions to the browser, and unit tests and evals import them directly.
-
 export type GroupingMode = "domain" | "subdomain";
 
-// Every on/off setting is a feature with a flag (src/flags.ts); the compiler enforces it below.
 export type Settings = Flags & {
   groupingMode: GroupingMode;
   inactiveMinutes: number;
@@ -15,11 +11,9 @@ export type Settings = Flags & {
   focusDomains: string[];
 };
 type BooleanKeys<T> = { [K in keyof T]: T[K] extends boolean ? K : never }[keyof T];
-// Fails to compile if an on/off setting is added without a flag in FLAG_REGISTRY.
 const everyToggleHasAFlag: Exclude<BooleanKeys<Settings>, FlagName> extends never ? true : never = true;
 void everyToggleHasAFlag;
 
-/** The subset of chrome.tabs.Tab the pure logic reads; tests build these by hand. */
 export interface TabLike {
   id?: number;
   url?: string;
@@ -49,7 +43,6 @@ export interface ErrorEntry {
   lastSeen: string;
 }
 
-// Every on/off setting's default is its feature flag (src/flags.ts); the rest are plain defaults.
 export const DEFAULTS: Settings = {
   ...FLAGS,
   groupingMode: "domain",
@@ -62,9 +55,6 @@ export const DEFAULTS: Settings = {
 
 export const FOCUS_TAB_LIMIT = 3;
 
-// Before 2.1.0 focus limits defaulted to off, 09:00–17:00, weekdays. A schedule still equal to that
-// old default was never chosen, so it becomes all day, every day. The on/off switch is kept, unless it
-// is off and the current default (feature flag focusLimitEnabled) is on. Custom schedules are kept.
 export function upgradeFocusDefaults<T extends Partial<Settings> | undefined>(settings: T): T {
   if (!settings) return settings;
   const oldSchedule = settings.focusStart === "09:00" && settings.focusEnd === "17:00" && JSON.stringify(settings.focusDays) === "[1,2,3,4,5]";
@@ -92,8 +82,6 @@ const SITE_ICONS = new Map<string, string>([
 
 export interface MergeStep<W extends WindowLike> { targetId: number; sources: W[] }
 
-// Chrome cannot move tabs between incognito and regular windows, so merge like with like:
-// windows of the target's mode go into the target; the other mode goes into its first window.
 export function mergePlan<W extends WindowLike>(windows: W[], target: WindowLike): MergeStep<W>[] {
   const plan: MergeStep<W>[] = [];
   for (const incognito of [Boolean(target.incognito), !target.incognito]) {
@@ -109,7 +97,6 @@ export function isWebUrl(url: string | undefined = ""): boolean {
   return /^https?:\/\//i.test(url);
 }
 
-/** Parses a web URL; null for anything Chrome could still report but URL cannot parse. */
 function parseWeb(raw: string | undefined): URL | null {
   if (!isWebUrl(raw)) return null;
   try { return new URL(raw as string); } catch { return null; }
@@ -181,14 +168,10 @@ export function restrictedDomainForUrl(raw: string | undefined, domains: unknown
   return normalizeFocusDomains(domains).find((domain) => host === domain || host.endsWith(`.${domain}`)) || null;
 }
 
-// Where a tab is, or is about to be: a tab still loading counts by the URL it is heading to.
 export function tabDestination(tab: TabLike): string {
   return tab.pendingUrl || tab.url || "";
 }
 
-// A tab that enters a limited domain (it was not already on it) is over the limit when
-// FOCUS_TAB_LIMIT other tabs already hold that domain. Every tab counts, pinned and audible
-// ones included; navigating within the domain is never limited. Returns the domain, or null.
 export function focusLimitExceeded(tab: TabLike, priorDomain: string | null | undefined, allTabs: TabLike[], domains: unknown, limit = FOCUS_TAB_LIMIT): string | null {
   const domain = restrictedDomainForUrl(tabDestination(tab), domains);
   if (!domain || domain === priorDomain) return null;
@@ -221,8 +204,6 @@ export function isFocusScheduleActive(now: Date | number | string, start = "09:0
   return currentMinute < endMinute && enabledDays.has(previousDay);
 }
 
-// True when the strip already reads: pinned tabs, then every group in alphabetical order, then
-// ungrouped tabs. Tabs are in strip order; titleOf maps a groupId to its title.
 export function groupsInOrder(tabs: TabLike[], titleOf: (groupId: number) => string | undefined): boolean {
   const seen: number[] = []; let ungroupedSeen = false;
   for (const tab of tabs) {
@@ -241,8 +222,6 @@ export const ERROR_LOG_LIMIT = 200;
 
 export interface ErrorReport { message: string; source: string; stack?: string | null; version?: string }
 
-// Adds one error to the log: repeats of the same message from the same source become one
-// entry with a count; newest first; capped so the file stays small.
 export function addToErrorLog(log: ErrorEntry[], { message, source, stack = null, version }: ErrorReport, now: string, limit = ERROR_LOG_LIMIT): ErrorEntry[] {
   const known = log.find((entry) => entry.message === message && entry.source === source);
   if (known) {
@@ -255,10 +234,6 @@ export function addToErrorLog(log: ErrorEntry[], { message, source, stack = null
 export type SavedFilter = "all" | "incognito" | "regular";
 export interface SavedUrl { url: string; title: string; incognito: boolean; regular: boolean }
 
-// Every URL saved in any session, once each (same canonical form as duplicate-tab removal),
-// sorted alphabetically. `incognito`/`regular` say which kinds of window it was saved from.
-// filter: "all" | "incognito" (saved from any incognito window) | "regular" (never saved from one),
-// so the two filters split the list with no overlap.
 export function savedUrls(sessions: Pick<Session, "windows">[], filter: SavedFilter = "all", stripTracking = true): SavedUrl[] {
   const byUrl = new Map<string, SavedUrl>();
   for (const session of sessions) for (const win of session.windows) for (const tab of win.tabs) {
@@ -273,7 +248,6 @@ export function savedUrls(sessions: Pick<Session, "windows">[], filter: SavedFil
     .sort((a, b) => a.url.localeCompare(b.url));
 }
 
-// Chrome's own tab switching skips tabs inside collapsed groups; this steps through every tab in strip order, wrapping.
 export function adjacentTabId(tabs: (TabLike & { id?: number; index: number })[], activeId: number | undefined, step: number): number | null {
   const ordered = [...tabs].sort((a, b) => a.index - b.index);
   const at = ordered.findIndex((tab) => tab.id === activeId);

@@ -1,6 +1,3 @@
-// The install path a real user depends on: Tabby is loaded unpacked from a folder, an update
-// replaces that folder's contents, and Tabby reloads itself into the new version with every
-// session and setting intact.
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,7 +16,6 @@ function stageInstall(version: string) {
   const manifestPath = path.join(folder, "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version }));
-  // The build stamps its version into the code too; an old install has old code, not just an old manifest.
   for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".js"))) {
     const p = path.join(folder, file);
     fs.writeFileSync(p, fs.readFileSync(p, "utf8").replaceAll(`"${manifest.version}"`, JSON.stringify(version)));
@@ -27,11 +23,6 @@ function stageInstall(version: string) {
   return { work, folder, manifest, manifestPath };
 }
 
-// Untestable here: Chrome unloads (instead of reloading) an extension that was loaded with
-// --load-extension when it calls chrome.runtime.reload(), so automation sees the reload request but
-// not the new version coming up. A user's "Load unpacked" install reloads into the new version.
-// Manual check: copy a newer build into the install folder, open the popup, and confirm the
-// version on chrome://extensions changes without clicking reload.
 const extensionAlive = async (context: import("@playwright/test").BrowserContext, id: string) => {
   const probe = await context.newPage();
   try { await probe.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 5000 }); return await probe.evaluate(() => chrome.runtime.getManifest().version); }
@@ -70,7 +61,6 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
         settings: { groupingMode: "subdomain", inactiveMinutes: 45 },
         errorLog: [
           { message: "old bug", source: "background", version: "0.0.1", count: 1 },
-          // What a stale pre-2.6.3 worker logs when a page asks its version; it carries the new version.
           { message: "Unknown action: build-version", source: "action:build-version", version: newVersion, count: 1 },
           { message: "real new bug", source: "background", version: newVersion, count: 1 }
         ]
@@ -78,23 +68,15 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
     }, newVersion);
     await page.close();
 
-    // What the installer does: replace the folder's contents with the new build.
     fs.cpSync(extensionPath, folder, { recursive: true, force: true });
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
-    // The running worker checks the folder on its per-minute alarm. Fire that alarm now and record the
-    // reload Tabby asks for. (A real chrome.runtime.reload() on an extension loaded by command-line flag
-    // unloads it in some Chromium builds, so the request is recorded here and the new version is
-    // verified on the next start below.)
     const worker = context.serviceWorkers().find((w) => w.url().includes(id))!;
     await worker.evaluate(() => { (self as any).reloadRequests = 0; chrome.runtime.reload = () => { (self as any).reloadRequests++; }; });
     await worker.evaluate(() => chrome.alarms.create("inactive-collapse", { when: Date.now() + 50, periodInMinutes: 1 }));
     await expect.poll(() => worker.evaluate(() => (self as any).reloadRequests), { timeout: 15_000 }).toBeGreaterThan(0);
     await context.close();
 
-    // Chrome next starts the new version from the same folder: same ID, same storage. If Chrome kept the
-    // old worker code, Tabby reloads it on start (see the stale-worker tests), which in automation unloads
-    // the extension until the following start.
     context = await launchUpdated(profile, servers, folder, id, manifest.version);
     expect(await extensionIdOf(context)).toBe(id);
     const after = await context.newPage();
@@ -103,7 +85,6 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
     const stored = await after.evaluate(() => chrome.storage.local.get(["sessions", "settings"]));
     expect(stored.sessions.map((s: { id: string }) => s.id)).toEqual(["keep-me"]);
     expect(stored.settings).toMatchObject({ groupingMode: "subdomain", inactiveMinutes: 45 });
-    // The new worker keeps only its own version's real errors.
     await expect.poll(() => after.evaluate(async () => ((await chrome.storage.local.get("errorLog")).errorLog ?? []).map((e: { message: string }) => e.message))).toEqual(["real new bug"]);
     await expect(after.locator("details.session")).toContainText("Before update");
   } finally {
@@ -119,7 +100,6 @@ test("a first install has the focus limit off, the other defaults on, and works 
     const id = await extensionIdOf(context);
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
-    // Off by default (feature flag focusLimitEnabled): a fourth tab on a listed site stays open.
     await expect(popup.locator("#focusStatus")).toHaveText("Focus tab limits are off. Configure them in Settings.");
     const onX = async () => (await popup.evaluate(() => chrome.tabs.query({}))).filter((t: { url?: string; pendingUrl?: string }) => (t.pendingUrl || t.url || "").includes("first-install-")).length;
     for (let i = 1; i <= 4; i++) await popup.evaluate((url) => chrome.tabs.create({ url, active: false }), `https://x.com/first-install-${i}`);
@@ -141,13 +121,6 @@ test("a first install has the focus limit off, the other defaults on, and works 
   }
 });
 
-// After a folder update followed by a browser restart, Chrome can keep running the old service worker
-// script it cached in the profile while reporting the new manifest. These tests build an "old" copy of
-// Tabby, update the folder while Chrome is closed, restart, and check Tabby asks Chrome to reload: the
-// worker itself (2.6.3+ code knows its own version) or the popup (older workers cannot say).
-// What Chrome does with an automation-loaded extension after that reload differs between Chromium
-// builds (it unloads it; some bring it back on the next start, some do not), so the tests stop at the
-// reload request. That the reload brings up the new code is checked by hand (see AGENTS.md).
 async function staleWorkerScenario(makeOld: (code: string, file: string, version: string) => string, check: (ctx: import("@playwright/test").BrowserContext, id: string, ask: (msg: object) => Promise<any>) => Promise<void>) {
   const version = JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8")).version;
   fs.mkdirSync(path.resolve("work"), { recursive: true });
@@ -168,10 +141,9 @@ async function staleWorkerScenario(makeOld: (code: string, file: string, version
   try {
     expect((await ask({ type: "focus-status" }))?.ok).toBe(true);
     await ctx.close();
-    fs.cpSync(extensionPath, folder, { recursive: true, force: true }); // the update, while Chrome is closed
+    fs.cpSync(extensionPath, folder, { recursive: true, force: true });
     ctx = await launch(profile, servers, folder);
     await check(ctx, id, ask);
-    // Tabby asked Chrome to reload: the old code is gone (the extension is unloaded, or back as the new code).
     await expect.poll(async () => { const r = await ask({ type: "build-version" }); return r === null || r.version === version; }, { timeout: 15_000 }).toBe(true);
   } finally {
     await ctx.close().catch(() => {});
@@ -187,18 +159,14 @@ test("a worker too old to report its version (before 2.6.3) is reloaded when the
   await staleWorkerScenario((code, file, version) => {
     let old = code.replaceAll(`"${version}"`, '"0.0.1"');
     if (file === "service-worker.js") {
-      // Before 2.6.3 the worker neither knew its own version nor answered "build-version".
       old = old.replace('var BUILD_VERSION = "0.0.1";', "var BUILD_VERSION = null;").replace(/case "build-version":[\s\S]*?\n(\s*)case /, "$1case ");
       if (old.includes('case "build-version"')) throw new Error("could not strip build-version from the old worker");
     }
-    // Pages before 2.6.3 did not check the worker's version either.
     if (file === "popup.js" || file === "dashboard.js") old = old.replace('type: "build-version"', 'type: "focus-status"');
     return old;
   }, async (ctx, id) => {
-    // The bug: after the update and restart, the worker still runs the old code. (Asked from a fresh
-    // page this would itself trigger the reload, so the worker is asked directly.)
     const worker = ctx.serviceWorkers().find((w) => w.url().includes(id)) || await ctx.waitForEvent("serviceworker");
-    expect(await worker.evaluate(() => fetch("/service-worker.js").then((r) => r.text()).then((t) => t.includes('case "build-version"')))).toBe(true); // new code on disk
+    expect(await worker.evaluate(() => fetch("/service-worker.js").then((r) => r.text()).then((t) => t.includes('case "build-version"')))).toBe(true);
     const popup = await ctx.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`, { timeout: 5000 }).catch(() => {});
   });

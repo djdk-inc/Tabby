@@ -1,0 +1,105 @@
+# History
+
+Why Tabby's code is the way it is. The code has no comments; the reasons live here.
+
+## Updates and self-reload
+
+`src/self-update.ts`, `install.sh`
+
+- Tabby is installed unpacked, so an update replaces the files in its folder. Two things can lag after that:
+  - Chrome still runs the old version, because the manifest on disk is newer than the one running.
+  - Chrome shows the new manifest but runs the old service worker. It caches the worker script in the profile, and keeps it after a folder update plus a browser restart.
+- `chrome.runtime.reload()` fixes both. The build writes its version into the code (`TABBY_BUILD_VERSION`), so code can tell which version it is without trusting the manifest.
+- A stale-code reload is tried once per version. If Chrome still serves old code after that, reloading again would loop and close the popup each time.
+- Workers before 2.6.3 don't know the `build-version` message and answer `{ ok: false }`. Pages treat that answer as stale.
+- Chrome doesn't fire `onInstalled` for every way an unpacked folder gets updated. Migrations and the error-log reset therefore also run on every worker start.
+- `install.sh` copies every other file first and `manifest.json` last, renamed into place. Tabby reloads when the manifest changes, so it never sees a half-copied folder, and Chrome never reads a half-written manifest.
+- `install.sh` is shell because people installing Tabby have no Bun or Node. It reads the latest tag from the `/releases/latest` redirect, so it needs no API token.
+- `install.sh` options:
+  - `TABBY_DIR`: the folder. Default: an existing `~/Downloads/tabby-1.1.1`, else `~/Tabby`. Keep the same folder, because Chrome ties Tabby's saved data to it.
+  - `TABBY_VERSION`: install this version instead of the latest.
+  - `TABBY_ZIP`: install a local ZIP (used by tests).
+- An extension loaded with `--load-extension` is unloaded, not reloaded, when it calls `chrome.runtime.reload()`. So `tests/e2e` stops at the reload request. `tests/chrome` installs with `Extensions.loadUnpacked`, which reloads like a user's install.
+
+## Error log
+
+`src/service-worker.ts`, `src/errors.ts`
+
+- Errors are mirrored to `~/Downloads/tabby_errors.json` so known errors can be fixed later. The file is kept, but its entry is erased from Chrome's download list.
+- All writes go through one debounced writer (2.6.3). Two downloads of the file started at once race in Chrome: one is cancelled and the other never finishes. The file then keeps the old version and a temp file stays in Downloads. Real Chrome showed this on update. Playwright renames downloads, so its suite can't see it.
+- Each new version starts a fresh log: fixed errors disappear and unfixed ones come back.
+- Entries a pre-2.6.3 worker logs when a page asks its version are dropped. They carry the new version but aren't bugs.
+- `UserFacingError` marks normal situations explained to the user, such as a missing permission. They are shown, not logged.
+- Background listeners never throw uncaught errors. Failures go to the log.
+- The build is unminified so stack traces in the log point at readable code.
+
+## Tab strip
+
+`src/service-worker.ts`
+
+- Tabs and groups change while Tabby works: the user closes a tab, a duplicate is removed, a link opens into a group. Chrome errors from that mean "the strip moved". The step is skipped, and the next pass converges.
+- `chrome.tabs.group` gets `createProperties.windowId`. Without it, Chrome creates the group in the focused window and moves the tabs there. Across profiles that throws "Tabs can only be moved between windows in the same profile".
+- Sorting moves groups last to first, to just after the pinned tabs. That spot is always a group boundary, so no index is computed against a strip that may change.
+- An already-sorted strip is left alone, so repeated passes never visibly reshuffle tabs.
+- Activating a tab in a collapsed group expands that group; the activation listener collapses the group left behind. When the active tab joins a group (through Organize, or the user dragging it), that group becomes the one a later switch leaves.
+- Tab stepping exists because Chrome's own tab switching skips tabs inside collapsed groups.
+- Windows merge like with like, because Chrome can't move tabs between incognito and regular windows.
+- A brief ✓ on the toolbar icon makes a keyboard save visible.
+
+## Focus limits
+
+`src/service-worker.ts`, `src/core.ts`
+
+- Each tab's last limited domain is kept in session storage, which survives worker restarts. It tells a tab moving around inside a domain from one entering it.
+- A tab the worker never saw open only has its first navigation recorded.
+- A reload or browser restart empties session storage. Every open tab is recorded before any check runs, so a tab open before the reload still counts when it later enters a domain.
+- Checks run one at a time in event order, so a burst of new tabs sees each earlier close.
+- A tab still loading counts by the URL it is heading to.
+- Before 2.1.0 the focus defaults were off, 09:00–17:00, weekdays. A stored schedule equal to that becomes all day, every day, once. This runs on worker start, not `onInstalled` (see above).
+
+## Settings and flags
+
+`src/dashboard.ts`, `src/flags.ts`, `src/core.ts`
+
+- Only settings the user changed are stored. The rest follow their feature flag, so a later release can change a default for them.
+- An empty or out-of-range number field keeps a sane value instead of saving 0 or NaN.
+- `TABBY_FLAGS` parsing is strict. A typo fails the build instead of silently shipping the default.
+- The compiler fails if an on/off setting has no flag.
+
+## Export
+
+`src/export.ts`
+
+- A CSV cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`. Page titles are untrusted, and spreadsheets run such cells as formulas.
+
+## Build, release and CI
+
+`scripts/`, `.github/workflows/ci.yml`, `playwright.config.ts`
+
+- `zip -X` makes the ZIP the same wherever it is built.
+- `test:release` runs the browser suite against the unzipped release, so what ships is what was tested.
+- `bun run check` enforces:
+  - TypeScript only.
+  - The version only in `package.json`.
+  - No pinned version in the README (`tabby-1.1.1` is the historical folder name, not a pin).
+  - The flags table is current.
+  - No comments.
+- CI runs on `ubuntu-24.04`, pinned because Playwright must support the OS. It also ships Google Chrome stable for `test:chrome`.
+- Nightly CI runs at about 3am Pacific, adding macOS and flake hunting.
+- CI retries a failed test once. A pass on retry is reported as flaky so it gets fixed.
+
+## Tests and evals
+
+`tests/`, `evals/`
+
+- Google Chrome ignores `--load-extension`, so `tests/e2e` uses Playwright's Chromium (`TABBY_CHROMIUM_PATH` picks another build).
+- The test HTTPS certificate is generated on each run, so nothing secret is committed.
+- The proxy is bypassed so a CI or corporate proxy can't fail a test.
+- `launchUpdated` clears the cached worker and starts from the fixed state, because what Chrome does after an automation reload differs between Chromium builds.
+- `test:chrome` watches only `chrome://extensions` during the live update, because opening a Tabby page would itself trigger the reload under test.
+- `test:chrome` saves screenshots in `work/chrome`, because Playwright clears `test-results/` when it starts.
+- Eval answers describe correct behavior. Cases Tabby gets wrong today stay in the corpus (marked in `evals/baseline.json`), so the score shows real quality. Every user-reported wrong grouping, missed duplicate or wrongly closed tab becomes a case.
+- In evals, hostnames don't resolve, so tabs keep their URL on an error page. Chrome's http→https upgrade is off, so `http` stays `http`.
+- Evals run in 4 separate browsers at once. Settings are per profile, so cases in one browser must run one at a time.
+- Property tests print their seed on failure; `TABBY_SEED=<seed>` reproduces it.
+- Chrome's name for arrow keys in shortcuts changed across versions ("Right" vs "Right Arrow"), so tests normalize it.

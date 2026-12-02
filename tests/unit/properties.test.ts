@@ -1,5 +1,3 @@
-// Property tests: invariants that must hold for any input, checked on thousands of seeded random
-// inputs (including garbage). A failure prints the seed; rerun with TABBY_SEED=<seed> to reproduce.
 import { expect, test } from "bun:test";
 import {
   addToErrorLog, adjacentTabId, canonicalUrl, focusLimitExceeded, groupLabel, groupTitle, groupsInOrder,

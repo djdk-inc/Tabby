@@ -1,7 +1,6 @@
 import { chromium } from "@playwright/test";
 import type { AddressInfo } from "node:net";
 
-// Dev tool: records a video of the real tab strip. Page code runs untyped inside the browser.
 declare const chrome: any;
 import { spawn } from "node:child_process";
 import path from "node:path";

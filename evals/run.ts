@@ -1,18 +1,3 @@
-// Runs the eval corpus through the real built extension in Chromium and compares with baseline.json.
-//   bun run evals            score, fail on any regression against the baseline
-//   bun run evals --update   accept the current results as the new baseline
-// A regression is a case that passed in the baseline and fails now; it fails the run (and CI).
-// A case that newly passes is reported so the baseline can be updated in the same PR.
-//
-// Every case goes through what a user would see, never a direct call into src/core:
-//   grouping  open the URL in its own window, Organize, read the title of the tab group it landed in
-//   dedupe    open both URLs in one window, remove duplicates, count the tabs left
-//   focus     open the other tabs, then open (or navigate) the case's tab with limits on: was it closed?
-//   schedule  set the hours, pin the worker's clock to the case's time, ask the worker if focus hours are on
-//   saved     store a session, pick the filter on the dashboard, read the saved URLs it lists
-// No network: every hostname fails to resolve, so tabs keep their URL on an error page. Chrome's
-// http-to-https upgrade is off so "http" and "https" stay the user's input. Where a browser cannot
-// produce a case's exact tab (audible, still loading, a URL Chrome refuses to open) the note says so.
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -72,7 +57,6 @@ async function evaluate(c: EvalCase, page: Page, worker: Worker): Promise<Result
           const win = await chrome.windows.create({ focused: false });
           const blank = win!.tabs![0]!.id!;
           for (const t of others) await chrome.tabs.create({ windowId: win!.id, url: t.url, pinned: t.pinned, active: false });
-          // A tab already on a page (prior known) is opened before the limit is on; a new tab after.
           const priorUrl = prior === undefined ? null : prior === null ? "https://neutral.example/" : `https://${prior}/`;
           const existing = priorUrl ? await chrome.tabs.create({ windowId: win!.id, url: priorUrl, active: false }) : null;
           await wait(700);
@@ -123,8 +107,6 @@ async function evaluate(c: EvalCase, page: Page, worker: Worker): Promise<Result
   return { kind: c.kind, name: c.name, pass: JSON.stringify(got) === JSON.stringify(expected), got, expected, ...(note ? { note } : {}) };
 }
 
-// Settings are per browser profile, so cases in one browser run one at a time. Shards run in separate
-// browsers at once (TABBY_EVAL_SHARDS, default 4).
 async function runShard(shard: EvalCase[], dist: string): Promise<Result[]> {
   const profile = mkdtempSync(path.join(os.tmpdir(), "tabby-evals-"));
   const context: BrowserContext = await chromium.launchPersistentContext(profile, {

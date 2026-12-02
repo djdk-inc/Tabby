@@ -1,5 +1,3 @@
-// Feature flags (src/flags.ts) set each feature's default. These tests read the registry, so a new
-// flag is covered without editing them.
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

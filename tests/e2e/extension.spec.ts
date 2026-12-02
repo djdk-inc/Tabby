@@ -3,8 +3,6 @@ import path from "node:path";
 import fs from "node:fs";
 import { extensionIdOf, extensionPath, launch, launchUpdated, normalizeShortcut, startServers, type Servers } from "./harness";
 
-// Test code drives the real chrome.* APIs inside extension pages, where types add nothing.
-/* eslint-disable @typescript-eslint/no-explicit-any */
 declare const chrome: any;
 let context: BrowserContext, extensionId: string, servers: Servers, origin: string, profilePath: string;
 
@@ -54,7 +52,7 @@ test("popup and dashboard render as real extension pages", async () => {
   await expect(page.locator("#focusStatus")).toHaveText("Focus tab limits are off. Configure them in Settings.");
   const opened = context.waitForEvent("page"); await page.getByRole("button", { name:"Settings" }).click();
   const settingsPage = await opened; await expect(settingsPage.locator("#settings")).toBeVisible(); await settingsPage.close();
-  await expect.poll(() => page.isClosed()).toBe(true); // popup closes itself after opening a page
+  await expect.poll(() => page.isClosed()).toBe(true);
   const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html`);
   await expect(dash.locator("[data-tab]")).toHaveText(["Sessions", "Saved", "Settings"]);
   await expect(dash.locator("#sessions")).toBeVisible();
@@ -178,7 +176,7 @@ test("sessions list nests windows and URLs and restores one window in its saved 
   const before = (await api("windows")).length;
   await win1.getByRole("button", { name:"Open" }).click();
   await expect.poll(async () => (await api("windows")).length).toBe(before + 1);
-  await expect(win1.getByText(`${origin}/a?nested=1`)).toBeVisible(); // expansion survives re-render
+  await expect(win1.getByText(`${origin}/a?nested=1`)).toBeVisible();
   await win2.getByRole("button", { name:"Open" }).click();
   await expect(page.locator("#sessionStatus")).toContainText("Allow Tabby in Incognito");
   expect((await api("windows")).length).toBe(before + 1);
@@ -301,7 +299,7 @@ test("unexpected errors are written to tabby_errors.json; user-facing ones are n
       if (!item.url.startsWith("data:application/json")) return;
       chrome.downloads.onCreated.removeListener(on); resolve(item);
     }));
-    await chrome.runtime.sendMessage({ type: "restore-session", id: "missing" }); // user-facing: not logged
+    await chrome.runtime.sendMessage({ type: "restore-session", id: "missing" });
     await chrome.runtime.sendMessage({ type: "no-such-action" });
     await chrome.runtime.sendMessage({ type: "no-such-action" });
     const item = await created;
@@ -338,7 +336,6 @@ test("Organize Now merges, deduplicates, groups, and evaluates inactive collapse
 });
 
 test("the worker evaluates the focus schedule against the browser's local clock", async () => {
-  // Schedule logic is unit-tested in tests/core.test.ts; this checks the built worker wires it to the real clock and settings.
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
   const statusFor = (schedule: object) => page.evaluate(async (schedule) => {
@@ -375,7 +372,6 @@ test("a fourth tab on a limited domain closes, counting pinned tabs, across wind
   const localTabs = async () => (await api("tabs", {})).filter((tab) => (tab.pendingUrl || tab.url)?.startsWith(origin));
   const settle = () => new Promise((resolve) => setTimeout(resolve, 1500));
 
-  // A blank tab opened before the domain fills up; it navigates there later.
   const blank = await api("createTab", { url:"about:blank", active:false });
   const pinned = await api("createTab", { windowId:blank.windowId, url:`${origin}/a?focus=1`, active:false, pinned:true });
   const second = await api("createTab", { windowId:blank.windowId, url:`${origin}/a?focus=2`, active:false });
@@ -388,20 +384,16 @@ test("a fourth tab on a limited domain closes, counting pinned tabs, across wind
   await expect.poll(async () => (await api("tabs", {})).some((tab) => tab.id === fourth.id)).toBe(false);
   expect((await localTabs()).map((tab) => tab.id).sort()).toEqual([pinned.id, second.id, otherWindow.tabs[0].id].sort());
 
-  // Browsing inside a tab already on the domain is not a new tab.
   await api("updateTab", { id:second.id, props:{ url:`${origin}/b?focus=2b` } });
   await expect.poll(async () => (await api("tabs", {})).find((tab) => tab.id === second.id)?.url).toBe(`${origin}/b?focus=2b`);
 
-  // An existing tab entering the domain from elsewhere is a fourth tab.
   await api("updateTab", { id:blank.id, props:{ url:`${origin}/a?focus=blank` } });
   await expect.poll(async () => (await api("tabs", {})).some((tab) => tab.id === blank.id)).toBe(false);
 
-  // Several tabs opened at once, before any has loaded, all close.
   await control.evaluate((o) => Promise.all([1, 2, 3].map((i) => chrome.tabs.create({ url:`${o}/a?burst=${i}`, active:false }))), origin);
   await settle();
   expect((await localTabs()).length).toBe(3);
 
-  // A tab that closes frees a slot.
   await api("removeTabs", second.id);
   const replacement = await api("createTab", { url:`${origin}/a?focus=replacement`, active:false });
   await settle();
@@ -434,13 +426,11 @@ test("focus settings persist through the dashboard controls", async () => {
 });
 
 test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th tab closes", async () => {
-  // Mirrors a real update: old version installed with saved settings, folder replaced, Chrome restarted.
   const work = fs.mkdtempSync(path.resolve("work/upgrade-"));
   const extDir = path.join(work, "ext"); fs.cpSync(extensionPath, extDir, { recursive: true });
   const manifestPath = path.join(extDir, "manifest.json"); const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const relaunch = () => launch(path.join(work, "profile"), servers, extDir);
   const idOf = extensionIdOf;
-  // An old install has old code too: the build stamps its version into the JS as well as the manifest.
   const stamp = (to: string) => {
     fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: to }));
     for (const file of fs.readdirSync(extDir).filter((f) => f.endsWith(".js"))) {
@@ -451,7 +441,6 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
   stamp("2.0.0");
   let ctx = await relaunch(); let id = await idOf(ctx);
   let page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
-  // Storage as a pre-2.1.1 install leaves it: user's settings saved, no migration marker.
   await page.evaluate(async (o) => {
     await chrome.storage.local.remove("migrations");
     await chrome.storage.local.set({ settings: { focusLimitEnabled: true, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], focusDomains: [o], dedupeOnNavigate: false } });
@@ -462,7 +451,6 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
   page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
   await expect.poll(async () => { const { settings } = await page.evaluate(() => chrome.storage.local.get("settings")); return [settings.focusLimitEnabled, settings.focusStart, settings.focusEnd, settings.focusDays.length]; }, { timeout: 10000 })
     .toEqual([true, "00:00", "00:00", 7]);
-  // Opened through the tabs API: a Playwright goto on a tab Tabby closes mid-load can throw past .catch.
   for (let i = 1; i <= 4; i++) { await page.evaluate((url) => chrome.tabs.create({ url, active:false }), `${origin}/a?upgrade=${i}`); await page.waitForTimeout(300); }
   await expect.poll(async () => (await page.evaluate(() => chrome.tabs.query({}))).filter((t) => t.url.startsWith(origin)).length).toBe(3);
   const popup = await ctx.newPage(); await popup.goto(`chrome-extension://${id}/popup.html`);
@@ -491,7 +479,6 @@ test("Cmd/Ctrl-clicking links from a limited site opens at most 3 tabs on it", a
 });
 
 test("the limit still holds for tabs open before Tabby reloaded itself", async () => {
-  // A reload (self-update) or browser restart empties chrome.storage.session, where Tabby tracks each tab's domain.
   const control = await context.newPage(); await control.goto(`chrome-extension://${extensionId}/dashboard.html`);
   await limitLocalhost(control);
   const elsewhere = `${origin.replace("127.0.0.1", "localhost")}/b?pre=0`;
@@ -584,5 +571,5 @@ test("restoring a session whose tabs are already gone or malformed reports, neve
   expect((await rpc("restore-window", { id:"weird", index:0 })).windows).toBe(0);
   const missing = await (async () => { const p = await context.newPage(); await p.goto(`chrome-extension://${extensionId}/dashboard.html`); const r = await p.evaluate(() => chrome.runtime.sendMessage({ type:"restore-window", id:"weird", index:9 })); await p.close(); return r; })();
   expect(missing).toEqual({ ok:false, error:"Window not found" });
-  expect((await rpc("focus-status")).ok).toBe(true); // worker still answering
+  expect((await rpc("focus-status")).ok).toBe(true);
 });

@@ -1,4 +1,3 @@
-// The one-line installer (install.sh), run for real against local ZIPs in throwaway home folders.
 import { $ } from "bun";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

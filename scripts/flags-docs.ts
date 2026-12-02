@@ -1,6 +1,3 @@
-// Writes the feature-flags table in PRODUCT.md from src/flags.ts (between the flags-table markers).
-//   bun run flags:docs          rewrite the table
-//   bun run flags:docs --check  exit 1 if the table is stale (bun run check runs this)
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { flagsTable } from "../src/flags";
