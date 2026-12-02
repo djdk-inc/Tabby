@@ -1,10 +1,11 @@
-import test from "node:test";
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
-  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded
-} from "../extension/core.js";
-import { sessionsToCsv } from "../extension/export.js";
+  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded,
+  type ErrorEntry, type MergeStep, type WindowLike
+} from "../../src/core";
+import { sessionsToCsv } from "../../src/export";
 
 test("domain and subdomain labels", () => {
   assert.equal(groupLabel("https://mail.google.com/a", "domain"), "google.com");
@@ -49,14 +50,14 @@ test("focus domains normalize safely and include subdomains", () => {
 
 test("merge plan merges like with like: regular into regular, incognito into incognito", () => {
   const windows = [{ id: 1, incognito: false }, { id: 2, incognito: false }, { id: 3, incognito: true }, { id: 4, incognito: true }, { id: 5 }];
-  const ids = (plan) => plan.map((p) => [p.targetId, p.sources.map((w) => w.id)]);
-  assert.deepEqual(ids(mergePlan(windows, windows[1])), [[2, [1, 5]], [3, [4]]]);
-  assert.deepEqual(ids(mergePlan(windows, windows[3])), [[4, [3]], [1, [2, 5]]]);
+  const ids = (plan: MergeStep<WindowLike>[]) => plan.map((p) => [p.targetId, p.sources.map((w) => w.id)]);
+  assert.deepEqual(ids(mergePlan(windows, windows[1]!)), [[2, [1, 5]], [3, [4]]]);
+  assert.deepEqual(ids(mergePlan(windows, windows[3]!)), [[4, [3]], [1, [2, 5]]]);
   assert.deepEqual(ids(mergePlan([{ id: 1 }, { id: 2, incognito: true }], { id: 1 })), []);
 });
 
 test("error log merges repeats into one counted entry, newest first, capped", () => {
-  let log = [];
+  let log: ErrorEntry[] = [];
   log = addToErrorLog(log, { message: "A", source: "bg", version: "1" }, "t1");
   log = addToErrorLog(log, { message: "B", source: "bg", version: "1" }, "t2");
   log = addToErrorLog(log, { message: "A", source: "bg", version: "2" }, "t3");
@@ -66,8 +67,8 @@ test("error log merges repeats into one counted entry, newest first, capped", ()
 });
 
 test("groups are in order only when alphabetical, contiguous, and before ungrouped tabs", () => {
-  const title = (id) => ({ 1: "a", 2: "b" })[id];
-  const strip = (...ids) => ids.map((g) => (g === "p" ? { pinned: true, groupId: -1 } : { groupId: g }));
+  const title = (id: number) => ({ 1: "a", 2: "b" })[id];
+  const strip = (...ids: (number | "p")[]) => ids.map((g) => (g === "p" ? { pinned: true, groupId: -1 } : { groupId: g }));
   assert.equal(groupsInOrder(strip("p", 1, 1, 2, -1), title), true);
   assert.equal(groupsInOrder(strip(2, 1, -1), title), false);
   assert.equal(groupsInOrder(strip(1, -1, 2), title), false);
@@ -75,7 +76,7 @@ test("groups are in order only when alphabetical, contiguous, and before ungroup
 });
 
 test("old default 9-5 weekday schedule moves to on/all-day/every-day; customized ones are kept", () => {
-  const old = { focusLimitEnabled: false, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], groupingMode: "subdomain" };
+  const old = { focusLimitEnabled: false, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], groupingMode: "subdomain" as const };
   assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   assert.deepEqual(upgradeFocusDefaults({ ...old, focusLimitEnabled: true }), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   const custom = { ...old, focusEnd: "18:00" };
@@ -98,7 +99,7 @@ test("saved URLs are deduplicated, sorted, and split by incognito: Regular never
 
 test("focus limit counts every tab on the domain, including audible, pinned, and still-loading ones", () => {
   const domains = ["youtube.com"];
-  const yt = (id, extra = {}) => ({ id, url: `https://www.youtube.com/watch?v=${id}`, ...extra });
+  const yt = (id: number, extra: object = {}) => ({ id, url: `https://www.youtube.com/watch?v=${id}`, ...extra });
   const held = [yt(1, { audible: true }), yt(2, { pinned: true }), { id: 3, url: "", pendingUrl: "https://m.youtube.com/x" }];
   assert.equal(focusLimitExceeded(yt(4), undefined, [...held, yt(4)], domains), "youtube.com");
   assert.equal(focusLimitExceeded(yt(4), null, held.slice(0, 2), domains), null);
@@ -106,3 +107,4 @@ test("focus limit counts every tab on the domain, including audible, pinned, and
   assert.equal(focusLimitExceeded(yt(4), "youtube.com", [...held, yt(5)], domains), null);
   assert.equal(focusLimitExceeded({ id: 4, url: "https://example.com" }, null, held, domains), null);
 });
+

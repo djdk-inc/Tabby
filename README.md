@@ -58,16 +58,15 @@ Automatic grouping only handles `http://` and `https://` tabs. Chrome internal p
 
 ## Test
 
-Requirements: Node.js 20+ and Playwright Chromium.
+Tabby is TypeScript, built and tested with [Bun](https://bun.sh). `bun run build` writes the loadable extension to `dist/`.
 
 ```sh
-npm install
-npx playwright install chromium
-npm run test:unit
-npm run test:e2e
+bun install
+bunx playwright install chromium
+bun run test        # repo rules, strict typecheck, unit tests, browser tests
 ```
 
-The E2E suite launches an isolated Chromium profile with the real unpacked extension. It does not mock `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, or `chrome.storage`. It runs in Chromium's new headless mode (`channel: "chromium"`), which loads MV3 extensions without opening windows; set `TABBY_HEADED=1` to watch it, which also runs the audible-tab test (headless Chromium has no audio output).
+The browser suite (`bun run test:e2e`) builds `dist/` and launches an isolated Chromium profile with the real unpacked extension. It does not mock `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, or `chrome.storage`, and it needs no network: the real hosts it uses resolve to a local HTTPS server. It runs in Chromium's new headless mode (`channel: "chromium"`), which loads MV3 extensions without opening windows. Set `TABBY_HEADED=1` to watch it (this also runs the audible-tab test, because headless Chromium has no audio output), and `TABBY_CHROMIUM_PATH` to use a specific Chromium or Chrome for Testing binary. CI runs `bun run test` on every pull request.
 
 Restoring incognito windows requires **Allow in Incognito** on Tabby's details page at `chrome://extensions`.
 

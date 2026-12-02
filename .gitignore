@@ -5,3 +5,4 @@ test-results/
 outputs/
 playwright-report/
 *.log
+dist/
