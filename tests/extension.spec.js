@@ -3,8 +3,27 @@ import path from "node:path";
 import fs from "node:fs";
 import http from "node:http";
 
-const extensionPath = path.resolve(process.env.TABBY_EXTENSION_PATH || "extension");
-let context, extensionId, server, origin, profilePath;
+const sourceExtensionPath = path.resolve(process.env.TABBY_EXTENSION_PATH || "extension");
+let context, extensionId, server, origin, profilePath, extensionPath;
+const claudeRequests = [];
+
+// Stand-in for the Anthropic Messages API. Tab reading gets "Summary of <page title>".
+function fakeClaude(req, res) {
+  res.setHeader("access-control-allow-origin", "*");
+  res.setHeader("access-control-allow-headers", "*");
+  if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+  let body = "";
+  req.on("data", (chunk) => body += chunk);
+  req.on("end", () => {
+    const request = JSON.parse(body);
+    claudeRequests.push({ headers: req.headers, body: request });
+    const user = request.messages[0].content;
+    const title = /^Title: (.*)$/m.exec(user)?.[1] || "untitled";
+    const text = `Here you go:\n{"gist": "Summary of ${title}", "kind": "article", "topics": ["fixtures"]}`;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ content: [{ type: "text", text }] }));
+  });
+}
 
 async function rpc(type, extra = {}) {
   const page = await context.newPage();
@@ -34,12 +53,19 @@ async function api(fn, arg) {
 
 test.beforeAll(async () => {
   server = http.createServer((req, res) => {
+    if (req.url?.startsWith("/v1/messages")) return fakeClaude(req, res);
     const file = req.url?.startsWith("/links") ? "links.html" : req.url?.startsWith("/audio") ? "audio.html" : req.url?.startsWith("/b") ? "b.html" : "a.html";
     res.writeHead(200, { "content-type":"text/html" }); res.end(fs.readFileSync(path.resolve("tests/fixtures", file)));
   }).listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
   profilePath = fs.mkdtempSync(path.resolve("work/e2e-profile-"));
+  // Headless Chromium cannot answer the "read all pages" permission prompt, so the test copy asks for it at install.
+  extensionPath = fs.mkdtempSync(path.resolve("work/e2e-extension-"));
+  fs.cpSync(sourceExtensionPath, extensionPath, { recursive:true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8"));
+  manifest.host_permissions = manifest.optional_host_permissions; delete manifest.optional_host_permissions;
+  fs.writeFileSync(path.join(extensionPath, "manifest.json"), JSON.stringify(manifest));
   context = await chromium.launchPersistentContext(profilePath, {
     // New headless mode (channel "chromium") loads MV3 extensions without opening windows; TABBY_HEADED=1 to watch.
     channel: "chromium", headless: process.env.TABBY_HEADED !== "1",
@@ -50,7 +76,7 @@ test.beforeAll(async () => {
   extensionId = new URL(workers[0].url()).host;
 });
 
-test.afterAll(async () => { await context?.close(); await new Promise((resolve) => server.close(resolve)); if (profilePath) fs.rmSync(profilePath, { recursive:true, force:true }); });
+test.afterAll(async () => { await context?.close(); await new Promise((resolve) => server.close(resolve)); if (profilePath) fs.rmSync(profilePath, { recursive:true, force:true }); if (extensionPath) fs.rmSync(extensionPath, { recursive:true, force:true }); });
 
 test("popup and dashboard render as real extension pages", async () => {
   const page = await context.newPage();
@@ -63,7 +89,7 @@ test("popup and dashboard render as real extension pages", async () => {
   const settingsPage = await opened; await expect(settingsPage.locator("#settings")).toBeVisible(); await settingsPage.close();
   await expect.poll(() => page.isClosed()).toBe(true); // popup closes itself after opening a page
   const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html`);
-  await expect(dash.locator("[data-tab]")).toHaveText(["Sessions", "Saved", "Settings"]);
+  await expect(dash.locator("[data-tab]")).toHaveText(["Sessions", "Tabs", "Saved", "Settings"]);
   await expect(dash.locator("#sessions")).toBeVisible();
   await dash.screenshot({ path:"work/dashboard.png", fullPage:true });
   await dash.close();
@@ -521,4 +547,64 @@ test("with default settings, switching tabs collapses the group left and expands
     await expect.poll(async () => [await collapsed(`${origin}/a?site=x`), await collapsed(`${local}/b?site=yt`)]).toEqual([true, false]);
   }
   await x.close(); await yt.close(); await control.close();
+});
+
+async function setSettings(values) {
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
+  await page.evaluate(async (values) => { const { settings = {} } = await chrome.storage.local.get("settings"); await chrome.storage.local.set({ settings:{ ...settings, ...values } }); }, values);
+  await page.close();
+}
+
+test("Claude reads open tabs into one row per page, with duplicate tabs folded together", async () => {
+  await setSettings({ autoOrganize:false, dedupeOnNavigate:false, pageReader:"claude", anthropicApiKey:"test-key", claudeEndpoint:`${origin}/v1/messages` });
+  const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html#settings`);
+  await dash.locator("#tabReadingEnabled").check(); // the real switch; the permission is already granted in the test copy
+  await expect(dash.locator("#settingsStatus")).toHaveText("Saved. Your open tabs will be read in the background.");
+  const first = await context.newPage(); await first.goto(`${origin}/a?read=1&utm_source=mail`);
+  const copy = await context.newPage(); await copy.goto(`${origin}/a?read=1#again`);
+  const other = await context.newPage(); await other.goto(`${origin}/b?read=1`);
+  await rpc("read-tabs-now", { pass:"now" });
+
+  const { tabDigest } = await api("storage", "tabDigest");
+  expect(tabDigest[`${origin}/a?read=1`]).toMatchObject({ gist:"Summary of Alpha One", kind:"article", topics:["fixtures"] });
+  expect(tabDigest[`${origin}/b?read=1`]).toMatchObject({ gist:"Summary of Beta Two" });
+  const readAlpha = claudeRequests.filter((r) => r.body.messages[0].content.includes(`${origin}/a?read=1`));
+  expect(readAlpha).toHaveLength(1); // two tabs, one page, read once
+  expect(readAlpha[0].headers["x-api-key"]).toBe("test-key");
+  expect(readAlpha[0].body.messages[0].content).toContain("Text:\nAlpha One");
+
+  await dash.getByRole("button", { name:"Tabs" }).click();
+  const alpha = dash.locator(`.tab-entry[data-key="${origin}/a?read=1"]`);
+  await expect(alpha).toContainText("Summary of Alpha One");
+  await expect(alpha.locator(".badge", { hasText:"×2" })).toBeVisible();
+  await expect(dash.locator(`.tab-entry[data-key="${origin}/b?read=1"]`)).toContainText("Summary of Beta Two");
+  await dash.screenshot({ path:"work/tabs-panel.png", fullPage:true });
+
+  await alpha.getByRole("link", { name:"Alpha One" }).click();
+  const activeUrls = () => dash.evaluate(async () => (await chrome.tabs.query({ active:true })).map((t) => t.url));
+  await expect.poll(activeUrls).toContainEqual(expect.stringMatching(/\/a\?read=1/));
+
+  // Turning reading off through the same switch deletes everything Claude read.
+  await dash.getByRole("button", { name:"Settings" }).click();
+  await dash.locator("#tabReadingEnabled").uncheck();
+  await expect(dash.locator("#settingsStatus")).toHaveText("Saved. Tab reading is off and what Claude read was deleted.");
+  expect((await api("storage", "tabDigest")).tabDigest).toBeUndefined();
+  const before = claudeRequests.length; await rpc("read-tabs-now", { pass:"now" }); expect(claudeRequests.length).toBe(before);
+  await Promise.all([dash, first, copy, other].map((p) => p.close()));
+});
+
+test("Gemini Nano reads pages through the offscreen document and says plainly when it can't run", async () => {
+  // Headless test Chromium has no on-device model, so this covers the worker ↔ offscreen round trip and the fallback message.
+  await setSettings({ tabReadingEnabled:true, pageReader:"nano", anthropicApiKey:"", claudeEndpoint:`${origin}/v1/messages` });
+  const page = await context.newPage(); await page.goto(`${origin}/b?nano=1`);
+  const before = claudeRequests.length;
+  expect((await rpc("read-tabs-now", { pass:"now" })).read).toBe(0);
+  expect(claudeRequests.length).toBe(before); // nothing leaves the computer with Nano chosen
+  const { tabReadingError } = await api("storage", "tabReadingError");
+  expect(tabReadingError).toMatch(/^Gemini Nano isn't available (in this version of Chrome|on this computer)\. Choose Claude under Tab reading in Settings\.$/);
+  const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html#tabs`);
+  await expect(dash.locator("#tabReadingStatus")).toHaveText(tabReadingError);
+  await expect(dash.locator(`.tab-entry[data-key="${origin}/b?nano=1"]`)).toContainText("Not read yet");
+  await setSettings({ tabReadingEnabled:false });
+  await Promise.all([dash, page].map((p) => p.close()));
 });

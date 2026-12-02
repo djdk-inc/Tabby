@@ -1,0 +1,300 @@
+// Built from src/tab-reading by npm run build. Edit the TypeScript source, not this file.
+
+// extension/core.js
+var DEFAULTS = {
+  autoOrganize: true,
+  groupingMode: "domain",
+  useSiteIcons: true,
+  collapseInactive: true,
+  collapseOnLeave: true,
+  inactiveMinutes: 30,
+  dedupeOnNavigate: true,
+  protectPinned: true,
+  protectAudible: true,
+  stripTracking: true,
+  focusLimitEnabled: true,
+  focusStart: "00:00",
+  focusEnd: "00:00",
+  focusDays: [0, 1, 2, 3, 4, 5, 6],
+  focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"],
+  tabReadingEnabled: false,
+  pageReader: "nano",
+  anthropicApiKey: "",
+  claudeModel: "claude-haiku-5-5",
+  claudeEndpoint: "https://api.anthropic.com/v1/messages"
+};
+var MULTIPART_SUFFIXES = new Set(["co.uk", "org.uk", "com.au", "co.jp", "co.nz", "com.br"]);
+var TRACKING = /^(utm_[a-z]+|fbclid|gclid|mc_cid|mc_eid)$/i;
+var SITE_ICONS = new Map([
+  ["x.com", "\uD835\uDD4F"],
+  ["twitter.com", "\uD835\uDD4F"],
+  ["youtube.com", "▶"],
+  ["reddit.com", "\uD83D\uDC7D"],
+  ["wikipedia.org", "W"],
+  ["spotify.com", "♫"],
+  ["slack.com", "✣"],
+  ["discord.com", "◉"],
+  ["instagram.com", "◎"],
+  ["tiktok.com", "♪"],
+  ["linkedin.com", "in"],
+  ["facebook.com", "f"]
+]);
+function isWebUrl(url = "") {
+  return /^https?:\/\//i.test(url);
+}
+function canonicalUrl(raw, stripTracking = true) {
+  if (!isWebUrl(raw))
+    return raw;
+  const url = new URL(raw);
+  url.hash = "";
+  url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (stripTracking) {
+    [...url.searchParams.keys()].forEach((key) => TRACKING.test(key) && url.searchParams.delete(key));
+    url.searchParams.sort();
+  }
+  if (url.pathname.length > 1)
+    url.pathname = url.pathname.replace(/\/+$/, "");
+  return url.toString();
+}
+
+// src/tab-reading/core.ts
+var PAGE_KINDS = ["article", "news", "docs", "code", "video", "shopping", "social", "search", "app", "other"];
+var DIGEST_LIMIT = 500;
+var DIGEST_SYSTEM = `You read one web page and describe it for a person who will later look for it from a vague memory.
+Reply with JSON only: {"gist": "<one sentence, at most 25 words, saying what the page is about>", "kind": "<one of: ${PAGE_KINDS.join(", ")}>", "topics": ["<2 to 5 short topic words>"]}`;
+var DIGEST_SCHEMA = {
+  type: "object",
+  properties: {
+    gist: { type: "string" },
+    kind: { type: "string", enum: [...PAGE_KINDS] },
+    topics: { type: "array", items: { type: "string" }, maxItems: 5 }
+  },
+  required: ["gist", "kind", "topics"]
+};
+var READ_LIMITS = {
+  nano: { tick: 4, now: 10 },
+  claude: { tick: 8, now: 50 }
+};
+
+class ReaderError extends Error {
+  transient;
+  pageOnly;
+  constructor(message, transient = false, pageOnly = false) {
+    super(message);
+    this.transient = transient;
+    this.pageOnly = pageOnly;
+  }
+}
+function digestRequest({ url, title, description, text }) {
+  return [`URL: ${url}`, `Title: ${title}`, description ? `Description: ${description}` : "", `Text:
+${text || "(no readable text)"}`].filter(Boolean).join(`
+`);
+}
+function firstJsonObject(text = "") {
+  const start = text.indexOf("{");
+  if (start < 0)
+    return null;
+  for (let end = text.lastIndexOf("}");end > start; end = text.lastIndexOf("}", end - 1)) {
+    try {
+      const value = JSON.parse(text.slice(start, end + 1));
+      if (value && typeof value === "object" && !Array.isArray(value))
+        return value;
+    } catch {}
+  }
+  return null;
+}
+function parseDigestReply(text) {
+  const raw = firstJsonObject(text) || {};
+  const gist = typeof raw.gist === "string" ? raw.gist.trim().slice(0, 300) : "";
+  if (!gist)
+    return null;
+  const kind = PAGE_KINDS.includes(raw.kind) ? raw.kind : "other";
+  const topics = Array.isArray(raw.topics) ? raw.topics.filter((t) => typeof t === "string" && t.trim() !== "").map((t) => t.trim().slice(0, 40)).slice(0, 5) : [];
+  return { gist, kind, topics };
+}
+function tabList(tabs, digest = {}, stripTracking = true) {
+  const byUrl = new Map;
+  for (const tab of tabs) {
+    if (tab.id === undefined || !tab.url || !isWebUrl(tab.url) || tab.incognito)
+      continue;
+    const key = canonicalUrl(tab.url, stripTracking);
+    const entry = byUrl.get(key) || { key, url: tab.url, title: tab.title || tab.url, tabIds: [], lastAccessed: -1, digest: digest[key] || null };
+    const seen = tab.lastAccessed || 0;
+    if (seen > entry.lastAccessed) {
+      entry.tabIds.unshift(tab.id);
+      Object.assign(entry, { lastAccessed: seen, url: tab.url, title: tab.title || tab.url });
+    } else
+      entry.tabIds.push(tab.id);
+    byUrl.set(key, entry);
+  }
+  return [...byUrl.values()].sort((a, b) => b.lastAccessed - a.lastAccessed);
+}
+function pruneDigest(digest, openKeys, limit = DIGEST_LIMIT) {
+  const open = new Set(openKeys);
+  const ranked = Object.entries(digest).sort(([ka, a], [kb, b]) => Number(open.has(kb)) - Number(open.has(ka)) || b.readAt - a.readAt);
+  return Object.fromEntries(ranked.slice(0, Math.max(limit, [...open].filter((k) => (k in digest)).length)));
+}
+
+// src/tab-reading/nano.ts
+var OFFSCREEN_TARGET = "tab-reading-offscreen";
+var OPTIONS = {
+  expectedInputs: [{ type: "text", languages: ["en"] }],
+  expectedOutputs: [{ type: "text", languages: ["en"] }]
+};
+var base = null;
+function baseSession() {
+  base ||= LanguageModel.create({ ...OPTIONS, initialPrompts: [{ role: "system", content: DIGEST_SYSTEM }] }).catch((error) => {
+    base = null;
+    throw error;
+  });
+  return base;
+}
+async function nanoUnavailableReason() {
+  if (typeof LanguageModel === "undefined")
+    return { ok: false, error: "Gemini Nano isn't available in this version of Chrome. Choose Claude under Tab reading in Settings." };
+  const availability = await LanguageModel.availability(OPTIONS);
+  if (availability === "unavailable")
+    return { ok: false, error: "Gemini Nano isn't available on this computer. Choose Claude under Tab reading in Settings." };
+  if (availability === "downloadable")
+    return { ok: false, error: "Gemini Nano isn't downloaded yet. Turn tab reading off and on in Settings to download it." };
+  if (availability === "downloading")
+    return { ok: false, error: "Gemini Nano is downloading. Reading starts when it's ready.", transient: true };
+  return null;
+}
+async function readPage(request) {
+  const unavailable = await nanoUnavailableReason();
+  if (unavailable)
+    return unavailable;
+  const session = await (await baseSession()).clone();
+  try {
+    return { ok: true, reply: await session.prompt(request, { responseConstraint: DIGEST_SCHEMA }) };
+  } catch (error) {
+    return { ok: false, error: `Gemini Nano could not read this page: ${error.message}`, pageOnly: true };
+  } finally {
+    session.destroy();
+  }
+}
+async function downloadNano(onProgress) {
+  const session = await LanguageModel.create({
+    ...OPTIONS,
+    monitor: (m) => m.addEventListener("downloadprogress", (event) => onProgress(event.loaded))
+  });
+  session.destroy();
+}
+
+// src/tab-reading/dashboard.ts
+var $ = (selector) => document.querySelector(selector);
+var ALL_PAGES = { origins: ["<all_urls>"] };
+async function send(type, extra = {}) {
+  const response = await chrome.runtime.sendMessage({ type, ...extra });
+  if (!response.ok)
+    throw new Error(response.error);
+  return response;
+}
+async function saveSetting(key, value) {
+  const { settings } = await chrome.storage.local.get("settings");
+  await chrome.storage.local.set({ settings: { ...DEFAULTS, ...settings || {}, [key]: value } });
+}
+function esc(text = "") {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function host(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+function rowHtml(entry) {
+  const d = entry.digest;
+  const detail = !d ? `<span class="muted">Not read yet</span>` : d.unreadable ? `<span class="muted">Claude can't read this page</span>` : esc(d.gist || "");
+  const badges = [
+    d?.kind && d.kind !== "other" ? `<span class="badge">${esc(d.kind)}</span>` : "",
+    entry.tabIds.length > 1 ? `<span class="badge" title="Open in ${entry.tabIds.length} tabs">×${entry.tabIds.length}</span>` : ""
+  ].join("");
+  return `<li class="tab-entry" data-key="${esc(entry.key)}"><div class="tab-entry-head"><a href="${esc(entry.url)}" data-focus-tab="${entry.tabIds[0]}" title="${esc(entry.url)}">${esc(entry.title)}</a>${badges}<span class="spacer"></span><span class="muted">${esc(host(entry.url))}</span></div><div class="tab-gist">${detail}</div></li>`;
+}
+function statusText(state) {
+  if (!state.enabled || !state.pageAccess)
+    return "Tab reading is off. Turn it on in Settings to let Claude read your open tabs.";
+  if (state.needsKey)
+    return "Add your Anthropic API key in Settings to read tabs with Claude.";
+  if (state.error)
+    return state.error;
+  const unread = state.entries.filter((e) => !e.digest).length;
+  const who = state.reader === "claude" ? "Claude" : "Gemini Nano";
+  return unread ? `${who} reads a few new pages in the background each minute. ${unread} not read yet.` : `${who} has read every open page.`;
+}
+async function renderTabs() {
+  const state = await send("tab-reading-state");
+  $("#tabCount").textContent = `${state.entries.length} page${state.entries.length === 1 ? "" : "s"} · ${state.tabCount} tab${state.tabCount === 1 ? "" : "s"}`;
+  $("#tabReadingStatus").textContent = statusText(state);
+  $("#tabReadingStatus").classList.toggle("error", Boolean(state.error));
+  $("#readNow").disabled = !(state.enabled && state.pageAccess && !state.needsKey);
+  $("#tabEntries").innerHTML = state.entries.length ? state.entries.map(rowHtml).join("") : `<li class="muted">No open web pages.</li>`;
+  document.querySelectorAll("[data-focus-tab]").forEach((a) => a.onclick = (event) => {
+    event.preventDefault();
+    send("focus-tab", { tabId: Number(a.dataset.focusTab) }).catch(() => {});
+  });
+  $("#tabReadingEnabled").checked = state.enabled && state.pageAccess;
+}
+$("#tabReadingEnabled").onchange = async (event) => {
+  const box = event.target;
+  const status = $("#settingsStatus");
+  if (box.checked) {
+    const granted = await chrome.permissions.request(ALL_PAGES).catch(() => false);
+    if (!granted) {
+      box.checked = false;
+      status.textContent = "Tab reading needs permission to read pages.";
+      return;
+    }
+    await saveSetting("tabReadingEnabled", true);
+    status.textContent = "Saved. Your open tabs will be read in the background.";
+    await startNanoDownload();
+    send("read-tabs-now").catch(() => {});
+  } else {
+    await saveSetting("tabReadingEnabled", false);
+    await send("forget-read-pages");
+    await chrome.permissions.remove(ALL_PAGES).catch(() => false);
+    status.textContent = "Saved. Tab reading is off and what Claude read was deleted.";
+  }
+  await renderTabs();
+};
+async function startNanoDownload() {
+  const { settings } = await chrome.storage.local.get("settings");
+  if ({ ...DEFAULTS, ...settings || {} }.pageReader !== "nano" || typeof LanguageModel === "undefined")
+    return;
+  const availability = await LanguageModel.availability().catch(() => "unavailable");
+  if (availability !== "downloadable" && availability !== "downloading")
+    return;
+  const status = $("#settingsStatus");
+  downloadNano((fraction) => {
+    status.textContent = `Downloading Gemini Nano… ${Math.round(fraction * 100)}%`;
+  }).then(() => {
+    status.textContent = "Gemini Nano is ready. Your open tabs will be read in the background.";
+    send("read-tabs-now").catch(() => {});
+  }).catch((error) => {
+    status.textContent = `Gemini Nano could not download: ${error.message}`;
+  });
+}
+$("#readNow").onclick = async () => {
+  $("#tabReadingStatus").textContent = "Reading…";
+  await send("read-tabs-now", { pass: "now" }).catch(() => {});
+  await renderTabs();
+};
+var pending;
+var later = () => {
+  clearTimeout(pending);
+  pending = setTimeout(() => renderTabs().catch(() => {}), 150);
+};
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && (("tabDigest" in changes) || ("tabReadingError" in changes) || ("settings" in changes)))
+    later();
+});
+chrome.tabs.onUpdated.addListener((_id, change) => {
+  if (change.title || change.url)
+    later();
+});
+chrome.tabs.onRemoved.addListener(later);
+chrome.tabs.onActivated.addListener(later);
+renderTabs();

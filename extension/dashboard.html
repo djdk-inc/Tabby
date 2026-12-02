@@ -1,9 +1,18 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Tabby</title><link rel="stylesheet" href="ui.css"></head><body><main>
-<div class="brand"><img class="mark" src="icons/tabby-48.png" alt=""><div><h1>Tabby</h1><div class="muted">Local-only sessions and settings</div></div></div>
-<nav class="tabs"><button class="active" data-tab="sessions">Sessions</button><button data-tab="saved">Saved</button><button data-tab="settings">Settings</button></nav>
+<div class="brand"><img class="mark" src="icons/tabby-48.png" alt=""><div><h1>Tabby</h1><div class="muted">Sessions and settings stay on this computer</div></div></div>
+<nav class="tabs"><button class="active" data-tab="sessions">Sessions</button><button data-tab="tabs">Tabs</button><button data-tab="saved">Saved</button><button data-tab="settings">Settings</button></nav>
 <section id="sessions" class="panel active"><div class="row"><h2>Sessions</h2><div class="button-row"><button id="exportSessionsCsv">Export CSV</button><button id="saveSession">Save current session</button></div></div><p class="status error" id="sessionStatus"></p><div id="sessionList"></div></section>
 <section id="saved" class="panel"><div class="row"><h2>Saved <span class="muted" id="savedCount"></span></h2><div class="button-row"><div class="segmented" role="group" aria-label="Window kind"><button data-saved-filter="all" class="active">All</button><button data-saved-filter="regular">Regular</button><button data-saved-filter="incognito">Incognito</button></div><button id="exportSavedCsv">Export CSV</button></div></div><ul class="card url-list saved-list" id="savedList"></ul></section>
+<section id="tabs" class="panel"><div class="row"><h2>Open tabs <span class="muted" id="tabCount"></span></h2><div class="button-row"><button id="readNow">Read now</button></div></div><p class="status" id="tabReadingStatus"></p><ul class="card tab-list" id="tabEntries"></ul></section>
 <section id="settings" class="panel">
+  <div class="card">
+    <h2>Tab reading</h2>
+    <p class="muted">A language model reads each open page once in the background, a few pages a minute, and writes a one-line summary, so the Tabs list shows what every page is about with duplicates folded together. Turning this on lets Tabby read the text of every page you open (never incognito windows). With Gemini Nano, pages are read by Chrome's on-device model and nothing leaves this computer. With Claude, each page's address, title, and up to 6,000 characters of its text go to Anthropic with your API key. Turning it off deletes what was read.</p>
+    <label class="setting">Read my open tabs <input type="checkbox" id="tabReadingEnabled"></label>
+    <label class="setting">Read pages with <select data-setting="pageReader"><option value="nano">Gemini Nano, on this computer</option><option value="claude">Claude, with your API key</option></select></label>
+    <label class="setting">Anthropic API key <input type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" data-setting="anthropicApiKey"></label>
+    <label class="setting">Model <input type="text" spellcheck="false" data-setting="claudeModel"></label>
+  </div>
   <div class="card">
     <h2>Focus tab limit</h2>
     <p class="muted">During focus hours, Tabby allows up to 3 tabs for each domain below across all Chrome windows. A fourth tab on that domain closes as soon as it opens.</p>
@@ -21,4 +30,4 @@
   </div>
   <p class="status" id="settingsStatus"></p>
 </section>
-<script type="module" src="dashboard.js"></script></main></body></html>
+<script type="module" src="dashboard.js"></script><script type="module" src="tab-reading-dashboard.js"></script></main></body></html>

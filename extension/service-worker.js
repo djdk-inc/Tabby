@@ -4,6 +4,7 @@ import {
 } from "./core.js";
 import { UserFacingError } from "./errors.js";
 import { reloadIfFolderUpdated } from "./self-update.js";
+import { focusTab, forgetReadPages, readOpenTabs, readingState } from "./tab-reading-worker.js";
 
 const COLORS = ["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange", "grey"];
 const organizing = new Map();
@@ -342,6 +343,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "restore-window": return restoreSessionWindow(message.id, message.index);
       case "log-error": await recordError({ message: message.message, stack: message.stack }, message.source || "page"); return {};
       case "focus-status": return focusStatus();
+      case "read-tabs-now": return readOpenTabs(await settings(), message.pass);
+      case "tab-reading-state": return readingState(await settings());
+      case "forget-read-pages": await forgetReadPages(); return {};
+      case "focus-tab": return focusTab(message.tabId);
       case "delete-session": {
         const { sessions = [] } = await chrome.storage.local.get("sessions");
         await chrome.storage.local.set({ sessions: sessions.filter((x) => x.id !== message.id) }); return { deleted: 1 };
@@ -416,6 +421,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== "inactive-collapse") return;
   inBackground(unlessStripChanged(collapseInactiveGroups));
+  inBackground(settings().then((cfg) => readOpenTabs(cfg)), "tab-reading");
   reloadIfFolderUpdated();
 });
 reloadIfFolderUpdated();

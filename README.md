@@ -20,6 +20,7 @@ Tabby is a local-first Manifest V3 Chrome extension that consolidates the reques
 - Consolidates windows like with like: regular windows merge into the current window and incognito windows merge into one incognito window (Chrome cannot move tabs between the two). Pinned tabs stay pinned.
 - Coalesces same-domain groups from merged windows into one native group.
 - Limits configured domains to 3 tabs across all normal Chrome windows during configurable local-time focus hours and weekdays: a fourth tab on the domain closes as soon as it opens. Every tab counts, pinned and audible ones included; browsing inside a tab already on the domain is never limited.
+- **Tab reading** (off by default): reads each open page once in the background and writes a one-line summary, so the **Tabs** list in the dashboard shows every open page once (duplicate tabs folded together, with a ×2 badge) and what it is about. Pages are read by Chrome's on-device Gemini Nano by default, so nothing leaves the computer; Claude (with your Anthropic API key) is the alternative. Reading is paced: one page at a time, at most 4 pages a minute with Gemini Nano (8 with Claude), and **Read now** reads up to 10 (50 with Claude). Incognito tabs are never read. Turning tab reading off deletes everything read and gives back the page-reading permission.
 - Stores all settings and sessions locally in `chrome.storage.local`.
 - Keeps a local log of unexpected errors and saves it to your downloads folder as `tabby_errors.json` (repeats are counted, not duplicated; the log resets on each update). Nothing is sent anywhere; the `downloads` permission exists only for this file.
 
@@ -50,6 +51,8 @@ Chrome can leave a suggested shortcut unassigned when it conflicts with the brow
 
 ## Use
 
+The dashboard's **Tabs** list shows each open web page once, most recently viewed first; click a title to switch to that tab. To fill in summaries, open Settings → **Tab reading**, choose a model, and turn on **Read my open tabs**. Chrome then asks for permission to read pages. With Gemini Nano, Chrome downloads its on-device model the first time if it is not already present; Gemini Nano needs Chrome 138 or later on a computer that meets Chrome's on-device AI requirements (a GPU with more than 4 GB of memory, or 16 GB of RAM and 4 CPU cores, and about 22 GB free disk space). With Claude, enter an Anthropic API key; each page's address, title, and up to 6,000 characters of text are sent to Anthropic.
+
 The toolbar popup has three buttons: **Organize** (merge windows, remove duplicates, group and sort, collapse inactive groups), **Sessions** (save, browse, and restore sessions), and **Settings**.
 
 Focus tab limits are on by default, all day, every day, for the domains listed in Settings (YouTube, Reddit, X, Instagram, TikTok). Updating from an earlier version moves a schedule still at the old default (9–5 weekdays) to all day, every day, and turns limits on; a schedule you changed is kept. In Settings, choose local start and end times, active weekdays, and one limited domain per line. Equal start and end times mean all day on the selected days; overnight ranges continue into the next morning. Subdomains count under the configured parent domain. Limits apply only to a tab entering the domain while the schedule is active (a new tab, or an existing tab navigating there from elsewhere), so enabling a schedule never closes tabs already open.
@@ -58,14 +61,18 @@ Automatic grouping only handles `http://` and `https://` tabs. Chrome internal p
 
 ## Test
 
-Requirements: Node.js 20+ and Playwright Chromium.
+Requirements: Node.js 20+, Bun, and Playwright Chromium.
 
 ```sh
 npm install
 npx playwright install chromium
+npm run build      # compiles src/ (TypeScript) into extension/tab-reading-*.js
+npm run typecheck
 npm run test:unit
-npm run test:e2e
+npm run test:e2e   # builds first
 ```
+
+Tab-reading tests use a local stand-in for the Anthropic API, and the test copy of the extension is granted the page-reading permission at install because headless Chromium cannot answer Chrome's permission prompt. Headless Chromium has no on-device model, so the Gemini Nano tests cover only the unavailable path.
 
 The E2E suite launches an isolated Chromium profile with the real unpacked extension. It does not mock `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, or `chrome.storage`. It runs in Chromium's new headless mode (`channel: "chromium"`), which loads MV3 extensions without opening windows; set `TABBY_HEADED=1` to watch it, which also runs the audible-tab test (headless Chromium has no audio output).
 

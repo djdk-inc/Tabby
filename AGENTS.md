@@ -2,9 +2,9 @@
 
 ## Development
 
-- `extension/` is the whole product: plain MV3 JavaScript, no build step, loaded unpacked.
+- `extension/` is the whole product, loaded unpacked. Most of it is plain MV3 JavaScript. New code is TypeScript in `src/`, compiled with Bun (`npm run build`) into `extension/tab-reading-*.js`; the built files are committed so `extension/` always loads as-is. Edit the TypeScript, never the built files.
 - Work is committed and pushed straight to `main`: no feature branches or pull requests. The remote holds only `main`.
-- Logic with non-obvious behavior lives as pure functions in `extension/core.js`; the service worker only wires those functions to `chrome.*` APIs.
+- Logic with non-obvious behavior lives as pure functions in `extension/core.js` (or `src/*/core.ts` for TypeScript features); the service worker only wires those functions to `chrome.*` APIs.
 - Tab-strip code tolerates the strip changing underneath it (tabs closing, groups vanishing, user dragging): a run skips the affected step rather than failing, and background listeners never leave uncaught rejections.
 
 ## Known errors
@@ -21,7 +21,8 @@
 - A reported bug gets a test that fails before the fix and passes after it. Races get a randomized test (see the tab-strip layout test).
 - Unit tests (`npm run test:unit`) cover only pure logic whose behavior is not obvious from the code. Tests that restate config, constants, or library behavior are not kept.
 - Behavior automation cannot reach is named as untested in the PR, with a short manual check. Today that is incognito: automation cannot turn on **Allow in Incognito**.
-- Done means `npm run test:unit` and `npm run test:e2e` both pass.
+- Done means `npm run typecheck`, `npm run test:unit` and `npm run test:e2e` all pass.
+- Behavior that needs Chrome's on-device model (Gemini Nano) is untested in automation: headless Chromium has none. Check it by hand in a real Chrome.
 
 ## Releases
 

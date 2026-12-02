@@ -51,3 +51,11 @@ details[open] > summary .caret::before { transform:rotate(90deg); }
 .segmented button { border-radius:0; padding:6px 12px; background:transparent; }
 .segmented button.active { background:#253249; color:var(--accent); }
 .saved-list { padding:8px 14px; }
+.tab-list { list-style:none; padding:6px 14px; }
+.tab-entry { padding:8px 0; border-bottom:1px solid #263247; min-width:0; }
+.tab-entry:last-child { border-bottom:0; }
+.tab-entry-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.tab-entry-head a { color:var(--text); text-decoration:none; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.tab-entry-head a:hover { color:var(--accent); text-decoration:underline; }
+.tab-entry-head .muted { white-space:nowrap; }
+.tab-gist { margin-top:2px; color:var(--muted); }
