@@ -22,6 +22,16 @@
 
 `bun run test` is the whole gate, and CI runs it on every PR. Done means it passes.
 
+```sh
+bun install
+bunx playwright install chromium
+bun run test          # check, typecheck, unit, evals, browser suite, in order
+bun run test:release  # the browser suite against the packaged release ZIP
+bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, incognito
+```
+
+`bun run build` writes the loadable extension to `dist/`. `TABBY_HEADED=1` shows the browser (it also runs the audible-tab test); `TABBY_CHROMIUM_PATH` picks a Chromium or Chrome for Testing binary for the browser suite, `TABBY_CHROME_PATH` the Google Chrome for `test:chrome`. CI also runs nightly on Linux and macOS with three repeats to catch flaky tests.
+
 - **Repo rules** (`bun run check`) and **strict types** (`bun run typecheck`).
 - **Unit tests** (`tests/unit/`, `bun test`) cover only pure logic whose behavior is not obvious from the code. Tests that restate config, constants, or library behavior are not kept.
 - **Property tests** (`tests/unit/properties.test.ts`) check invariants over thousands of seeded random inputs, garbage included. A failure prints its seed; `TABBY_SEED=<seed>` reproduces it. Nightly CI runs 25× the inputs and repeats the browser suite 3× on Linux and macOS.
