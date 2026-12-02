@@ -45,3 +45,4 @@ Fix a missing shortcut at `chrome://extensions/shortcuts`.
 
 - [PRODUCT.md](PRODUCT.md): every feature, default and rule.
 - [AGENTS.md](AGENTS.md): building, testing and releasing.
+- License: MIT — see [LICENSE](LICENSE). Take it and do whatever you want with it.
