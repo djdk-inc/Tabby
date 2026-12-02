@@ -6,7 +6,7 @@ Read the owner's directives first: https://github.com/djdk-inc/development
 
 - Tabby has real users. Work on a branch; land through a PR that passes CI. The owner merges. Never push to or merge into `main`.
 - TypeScript only; `bun run check` fails on any `.js`/`.mjs`/`.cjs` file. Only exception: `install.sh` (shell, since installers have no Bun).
-- No comments in code.
+- No comments in code. Reasons go in HISTORY.md.
 - Bun is the toolchain (`bun install`, `bun run …`, `bun test`); lockfile `bun.lock`.
 - `src/` is the extension; `public/` holds the manifest (no version), HTML, CSS and icons. `bun run build` writes the loadable extension to `dist/`.
 - Non-obvious logic is pure functions in `src/core.ts`. The service worker only wires them to `chrome.*` APIs.
