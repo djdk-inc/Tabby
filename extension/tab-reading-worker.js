@@ -17,6 +17,7 @@ var DEFAULTS = {
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
   focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"],
+  tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
   anthropicApiKey: "",
@@ -262,7 +263,7 @@ function readOpenTabs(cfg, pass = "tick") {
   return reading;
 }
 async function readUnread(cfg, limit) {
-  if (!cfg.tabReadingEnabled || needsKey(cfg) || !await hasPageAccess())
+  if (!cfg.tabFeaturesEnabled || !cfg.tabReadingEnabled || needsKey(cfg) || !await hasPageAccess())
     return { read: 0 };
   const tabs = await chrome.tabs.query({});
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
@@ -314,7 +315,8 @@ async function readingState(cfg) {
   ]);
   const entries = tabList(tabs, digest, cfg.stripTracking);
   return {
-    enabled: cfg.tabReadingEnabled,
+    featureEnabled: cfg.tabFeaturesEnabled,
+    enabled: cfg.tabFeaturesEnabled && cfg.tabReadingEnabled,
     pageAccess,
     reader: cfg.pageReader,
     needsKey: needsKey(cfg),

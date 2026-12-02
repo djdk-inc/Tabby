@@ -7,9 +7,9 @@ import {
 } from "./core.ts";
 import { OFFSCREEN_TARGET, type NanoReply } from "./nano.ts";
 
-export interface ReadingSettings extends ClaudeSettings { tabReadingEnabled: boolean; stripTracking: boolean; pageReader: PageReader }
+export interface ReadingSettings extends ClaudeSettings { tabFeaturesEnabled: boolean; tabReadingEnabled: boolean; stripTracking: boolean; pageReader: PageReader }
 export interface ReadingState {
-  enabled: boolean; pageAccess: boolean; reader: PageReader; needsKey: boolean; error: string | null;
+  featureEnabled: boolean; enabled: boolean; pageAccess: boolean; reader: PageReader; needsKey: boolean; error: string | null;
   entries: TabEntry[]; tabCount: number;
 }
 
@@ -66,7 +66,7 @@ export function readOpenTabs(cfg: ReadingSettings, pass: "tick" | "now" = "tick"
 }
 
 async function readUnread(cfg: ReadingSettings, limit: number): Promise<{ read: number }> {
-  if (!cfg.tabReadingEnabled || needsKey(cfg) || !(await hasPageAccess())) return { read: 0 };
+  if (!cfg.tabFeaturesEnabled || !cfg.tabReadingEnabled || needsKey(cfg) || !(await hasPageAccess())) return { read: 0 };
   const tabs = await chrome.tabs.query({});
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
   const digest = await readDigest();
@@ -116,7 +116,7 @@ export async function readingState(cfg: ReadingSettings): Promise<ReadingState> 
   ]);
   const entries = tabList(tabs, digest, cfg.stripTracking);
   return {
-    enabled: cfg.tabReadingEnabled, pageAccess, reader: cfg.pageReader, needsKey: needsKey(cfg),
+    featureEnabled: cfg.tabFeaturesEnabled, enabled: cfg.tabFeaturesEnabled && cfg.tabReadingEnabled, pageAccess, reader: cfg.pageReader, needsKey: needsKey(cfg),
     error: (stored.tabReadingError as string | null | undefined) || null,
     entries, tabCount: entries.reduce((n, e) => n + e.tabIds.length, 0)
   };

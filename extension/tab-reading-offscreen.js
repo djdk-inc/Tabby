@@ -17,6 +17,7 @@ var DEFAULTS = {
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
   focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"],
+  tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
   anthropicApiKey: "",

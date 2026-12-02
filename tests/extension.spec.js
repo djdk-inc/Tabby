@@ -89,7 +89,10 @@ test("popup and dashboard render as real extension pages", async () => {
   const settingsPage = await opened; await expect(settingsPage.locator("#settings")).toBeVisible(); await settingsPage.close();
   await expect.poll(() => page.isClosed()).toBe(true); // popup closes itself after opening a page
   const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html`);
-  await expect(dash.locator("[data-tab]")).toHaveText(["Sessions", "Tabs", "Saved", "Settings"]);
+  await expect(dash.locator("[data-tab]:visible")).toHaveText(["Sessions", "Saved", "Settings"]); // Tabs list is off by default
+  await dash.goto(`chrome-extension://${extensionId}/dashboard.html#settings`);
+  await expect(dash.locator("#tabFeaturesEnabled")).not.toBeChecked();
+  await expect(dash.locator("#tabReadingEnabled")).toBeHidden();
   await expect(dash.locator("#sessions")).toBeVisible();
   await dash.screenshot({ path:"work/dashboard.png", fullPage:true });
   await dash.close();
@@ -558,6 +561,8 @@ async function setSettings(values) {
 test("Claude reads open tabs into one row per page, with duplicate tabs folded together", async () => {
   await setSettings({ autoOrganize:false, dedupeOnNavigate:false, pageReader:"claude", anthropicApiKey:"test-key", claudeEndpoint:`${origin}/v1/messages` });
   const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html#settings`);
+  await dash.locator("#tabFeaturesEnabled").check(); // the feature switch reveals the Tabs list and its settings
+  await expect(dash.getByRole("button", { name:"Tabs" })).toBeVisible();
   await dash.locator("#tabReadingEnabled").check(); // the real switch; the permission is already granted in the test copy
   await expect(dash.locator("#settingsStatus")).toHaveText("Saved. Your open tabs will be read in the background.");
   const first = await context.newPage(); await first.goto(`${origin}/a?read=1&utm_source=mail`);
@@ -590,12 +595,16 @@ test("Claude reads open tabs into one row per page, with duplicate tabs folded t
   await expect(dash.locator("#settingsStatus")).toHaveText("Saved. Tab reading is off and what Claude read was deleted.");
   expect((await api("storage", "tabDigest")).tabDigest).toBeUndefined();
   const before = claudeRequests.length; await rpc("read-tabs-now", { pass:"now" }); expect(claudeRequests.length).toBe(before);
+  // Turning the feature itself off hides the Tabs list again.
+  await dash.locator("#tabFeaturesEnabled").uncheck();
+  await expect(dash.locator("#settingsStatus")).toHaveText("Saved. The Tabs list is off and tab reading was stopped.");
+  await expect(dash.getByRole("button", { name:"Tabs" })).toBeHidden();
   await Promise.all([dash, first, copy, other].map((p) => p.close()));
 });
 
 test("Gemini Nano reads pages through the offscreen document and says plainly when it can't run", async () => {
   // Headless test Chromium has no on-device model, so this covers the worker ↔ offscreen round trip and the fallback message.
-  await setSettings({ tabReadingEnabled:true, pageReader:"nano", anthropicApiKey:"", claudeEndpoint:`${origin}/v1/messages` });
+  await setSettings({ tabFeaturesEnabled:true, tabReadingEnabled:true, pageReader:"nano", anthropicApiKey:"", claudeEndpoint:`${origin}/v1/messages` });
   const page = await context.newPage(); await page.goto(`${origin}/b?nano=1`);
   const before = claudeRequests.length;
   expect((await rpc("read-tabs-now", { pass:"now" })).read).toBe(0);

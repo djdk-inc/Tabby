@@ -17,6 +17,7 @@ var DEFAULTS = {
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
   focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"],
+  tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
   anthropicApiKey: "",
@@ -225,8 +226,17 @@ function statusText(state) {
   const who = state.reader === "claude" ? "Claude" : "Gemini Nano";
   return unread ? `${who} reads a few new pages in the background each minute. ${unread} not read yet.` : `${who} has read every open page.`;
 }
+function showFeature(on) {
+  document.querySelectorAll('[data-feature="tabs"]').forEach((el) => {
+    el.hidden = !on;
+  });
+  $("#tabFeaturesEnabled").checked = on;
+  if (!on && $("#tabs").classList.contains("active"))
+    $('[data-tab="sessions"]').click();
+}
 async function renderTabs() {
   const state = await send("tab-reading-state");
+  showFeature(state.featureEnabled);
   $("#tabCount").textContent = `${state.entries.length} page${state.entries.length === 1 ? "" : "s"} · ${state.tabCount} tab${state.tabCount === 1 ? "" : "s"}`;
   $("#tabReadingStatus").textContent = statusText(state);
   $("#tabReadingStatus").classList.toggle("error", Boolean(state.error));
@@ -238,6 +248,19 @@ async function renderTabs() {
   });
   $("#tabReadingEnabled").checked = state.enabled && state.pageAccess;
 }
+async function turnReadingOff() {
+  await saveSetting("tabReadingEnabled", false);
+  await send("forget-read-pages");
+  await chrome.permissions.remove(ALL_PAGES).catch(() => false);
+}
+$("#tabFeaturesEnabled").onchange = async (event) => {
+  const on = event.target.checked;
+  if (!on)
+    await turnReadingOff();
+  await saveSetting("tabFeaturesEnabled", on);
+  $("#settingsStatus").textContent = on ? "Saved. The Tabs list is on." : "Saved. The Tabs list is off and tab reading was stopped.";
+  await renderTabs();
+};
 $("#tabReadingEnabled").onchange = async (event) => {
   const box = event.target;
   const status = $("#settingsStatus");
@@ -253,9 +276,7 @@ $("#tabReadingEnabled").onchange = async (event) => {
     await startNanoDownload();
     send("read-tabs-now").catch(() => {});
   } else {
-    await saveSetting("tabReadingEnabled", false);
-    await send("forget-read-pages");
-    await chrome.permissions.remove(ALL_PAGES).catch(() => false);
+    await turnReadingOff();
     status.textContent = "Saved. Tab reading is off and what Claude read was deleted.";
   }
   await renderTabs();
