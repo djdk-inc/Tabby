@@ -50,7 +50,7 @@ bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, 
 - Every distributable build bumps the semver: patch fixes, minor features, major breaks. Docs- or test-only changes don't.
 - The version lives only in `package.json`. The build stamps it into `dist/manifest.json`, the ZIP names and the `vMAJOR.MINOR.PATCH` tag. README never pins one.
 - No release-notes or test-report files.
-- `bun run package` writes `release/tabby-X.Y.Z.zip` (root `tabby-X.Y.Z/` holding `manifest.json`) and `release/tabby-source-X.Y.Z.zip` (`git archive`).
+- `bun run package` writes `release/tabby-X.Y.Z.zip` (root `tabby-X.Y.Z/` holding `manifest.json`), `release/tabby-source-X.Y.Z.zip` (`git archive`), and `release/tabby-store-X.Y.Z.zip` (the built extension with `manifest.json` at the ZIP root, for Chrome Web Store upload; it is not attached to the GitHub release).
 - `bun run test:release` must pass before publishing.
 - After the release PR merges, publish a GitHub release on the tag with both ZIPs and a few lines on what changed. Never replace a published ZIP.
 - The owner's Tabby lives in `~/Downloads/tabby-1.1.1`. Never rename it: that changes the extension ID and drops stored data.
