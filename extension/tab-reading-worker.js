@@ -20,6 +20,7 @@ var DEFAULTS = {
   tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
+  askModel: "nano",
   anthropicApiKey: "",
   claudeModel: "claude-haiku-5-5",
   claudeEndpoint: "https://api.anthropic.com/v1/messages"
@@ -135,6 +136,71 @@ function pruneDigest(digest, openKeys, limit = DIGEST_LIMIT) {
   const ranked = Object.entries(digest).sort(([ka, a], [kb, b]) => Number(open.has(kb)) - Number(open.has(ka)) || b.readAt - a.readAt);
   return Object.fromEntries(ranked.slice(0, Math.max(limit, [...open].filter((k) => (k in digest)).length)));
 }
+var ASK_MAX_MATCHES = 5;
+var ASK_SYSTEM = `You help a person find and understand their open browser tabs. You get a numbered list of their open pages (title, site, kind, a one-line summary when one exists, and when they last looked at it) and a question that is often vague, like "that article about the news thing". Answer only from the list. Point to the pages that match, best first; if nothing fits, say so and point to none.
+Reply with JSON only: {"answer": "<one to three short sentences>", "tabs": [<numbers of the matching pages, best first, at most ${ASK_MAX_MATCHES}>]}`;
+var ASK_SCHEMA = {
+  type: "object",
+  properties: {
+    answer: { type: "string" },
+    tabs: { type: "array", items: { type: "integer" }, maxItems: ASK_MAX_MATCHES }
+  },
+  required: ["answer", "tabs"]
+};
+function timeAgo(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1)
+    return "just now";
+  if (minutes < 60)
+    return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+}
+function catalogLines(entries, now) {
+  return entries.map((entry, i) => {
+    const d = entry.digest;
+    let site = entry.url;
+    try {
+      site = new URL(entry.url).hostname.replace(/^www\./, "");
+    } catch {}
+    const parts = [`[${i + 1}] ${entry.title}`, site];
+    if (d?.kind && d.kind !== "other")
+      parts.push(d.kind);
+    if (d?.gist)
+      parts.push(d.topics.length ? `${d.gist} (${d.topics.join(", ")})` : d.gist);
+    if (entry.lastAccessed > 0)
+      parts.push(`viewed ${timeAgo(now - entry.lastAccessed)}`);
+    if (entry.tabIds.length > 1)
+      parts.push(`open in ${entry.tabIds.length} tabs`);
+    return parts.join(" — ");
+  });
+}
+function askPrompt(lines, question) {
+  return `Open pages:
+${lines.join(`
+`)}
+
+Question: ${question}`;
+}
+function parseAskReply(text, entries) {
+  const raw = firstJsonObject(text);
+  if (!raw)
+    return { answer: text.trim(), matches: [] };
+  const answer = typeof raw.answer === "string" ? raw.answer.trim() : "";
+  const picks = Array.isArray(raw.tabs) ? raw.tabs : [];
+  const seen = new Set;
+  const matches = [];
+  for (const pick of picks) {
+    const n = typeof pick === "string" ? Number(pick) : pick;
+    if (!Number.isInteger(n) || n < 1 || n > entries.length || seen.has(n))
+      continue;
+    seen.add(n);
+    matches.push(entries[n - 1]);
+    if (matches.length === ASK_MAX_MATCHES)
+      break;
+  }
+  return { answer, matches };
+}
 
 // src/tab-reading/claude.ts
 async function askClaude(cfg, system, user, maxTokens = 300) {
@@ -204,6 +270,33 @@ async function readPage(request) {
     session.destroy();
   }
 }
+async function askNano(lines, question) {
+  const unavailable = await nanoUnavailableReason();
+  if (unavailable)
+    return unavailable;
+  const session = await LanguageModel.create({ ...OPTIONS, initialPrompts: [{ role: "system", content: ASK_SYSTEM }] });
+  try {
+    const room = session.contextWindow - session.contextUsage - 300;
+    const fits = async (k) => await session.measureContextUsage(askPrompt(lines.slice(0, k), question), { responseConstraint: ASK_SCHEMA }) <= room;
+    let k = lines.length;
+    if (!await fits(k)) {
+      let low = 0, high = k;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (await fits(mid))
+          low = mid;
+        else
+          high = mid - 1;
+      }
+      k = low;
+    }
+    if (k === 0 && lines.length)
+      return { ok: false, error: "The question is too long for Gemini Nano." };
+    return { ok: true, considered: k, reply: await session.prompt(askPrompt(lines.slice(0, k), question), { responseConstraint: ASK_SCHEMA }) };
+  } finally {
+    session.destroy();
+  }
+}
 async function downloadNano(onProgress) {
   const session = await LanguageModel.create({
     ...OPTIONS,
@@ -233,7 +326,7 @@ async function summarize(cfg, request) {
   if (cfg.pageReader === "claude")
     return askClaude(cfg, DIGEST_SYSTEM, request);
   await ensureOffscreen();
-  const reply = await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, request });
+  const reply = await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, type: "read", request });
   if (!reply?.ok)
     throw new ReaderError(reply?.error || "Gemini Nano did not answer.", reply?.transient ?? true, reply?.pageOnly ?? false);
   return reply.reply || "";
@@ -338,7 +431,47 @@ async function focusTab(tabId) {
     return { focused: null };
   }
 }
+var CLAUDE_ASK_PAGES = 400;
+async function askTabs(cfg, question) {
+  const model = cfg.askModel === "claude" ? "claude" : "nano";
+  const q = question.trim().slice(0, 500);
+  const [tabs, digest] = await Promise.all([chrome.tabs.query({}), readDigest()]);
+  const entries = tabList(tabs, digest, cfg.stripTracking);
+  const result = { answer: null, error: null, matches: [], considered: 0, total: entries.length, model };
+  if (!cfg.tabFeaturesEnabled)
+    return { ...result, error: "Turn on the Tabs list in Settings to ask about your tabs." };
+  if (!q)
+    return { ...result, error: "Type a question about your open tabs." };
+  if (!entries.length)
+    return { ...result, answer: "You have no open web pages." };
+  const lines = catalogLines(entries, Date.now());
+  let reply = "";
+  try {
+    if (model === "claude") {
+      result.considered = Math.min(lines.length, CLAUDE_ASK_PAGES);
+      reply = await askClaude(cfg, ASK_SYSTEM, askPrompt(lines.slice(0, result.considered), q), 600);
+    } else {
+      await ensureOffscreen();
+      const nano = await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, type: "ask", lines, question: q });
+      if (!nano?.ok)
+        throw new ReaderError(nano?.error || "Gemini Nano did not answer.");
+      result.considered = nano.considered ?? 0;
+      reply = nano.reply || "";
+    }
+  } catch (error) {
+    if (!(error instanceof ReaderError))
+      throw error;
+    return { ...result, error: error.message };
+  }
+  const { answer, matches } = parseAskReply(reply, entries.slice(0, result.considered));
+  return {
+    ...result,
+    answer: answer || (matches.length ? "These look like a match:" : "Nothing in your open tabs matches that."),
+    matches: matches.map((m) => ({ tabId: m.tabIds[0], title: m.title, url: m.url, gist: m.digest?.gist || null, tabs: m.tabIds.length }))
+  };
+}
 export {
+  askTabs,
   focusTab,
   forgetReadPages,
   hasPageAccess,

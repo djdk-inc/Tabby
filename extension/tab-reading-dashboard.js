@@ -20,6 +20,7 @@ var DEFAULTS = {
   tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
+  askModel: "nano",
   anthropicApiKey: "",
   claudeModel: "claude-haiku-5-5",
   claudeEndpoint: "https://api.anthropic.com/v1/messages"
@@ -135,6 +136,71 @@ function pruneDigest(digest, openKeys, limit = DIGEST_LIMIT) {
   const ranked = Object.entries(digest).sort(([ka, a], [kb, b]) => Number(open.has(kb)) - Number(open.has(ka)) || b.readAt - a.readAt);
   return Object.fromEntries(ranked.slice(0, Math.max(limit, [...open].filter((k) => (k in digest)).length)));
 }
+var ASK_MAX_MATCHES = 5;
+var ASK_SYSTEM = `You help a person find and understand their open browser tabs. You get a numbered list of their open pages (title, site, kind, a one-line summary when one exists, and when they last looked at it) and a question that is often vague, like "that article about the news thing". Answer only from the list. Point to the pages that match, best first; if nothing fits, say so and point to none.
+Reply with JSON only: {"answer": "<one to three short sentences>", "tabs": [<numbers of the matching pages, best first, at most ${ASK_MAX_MATCHES}>]}`;
+var ASK_SCHEMA = {
+  type: "object",
+  properties: {
+    answer: { type: "string" },
+    tabs: { type: "array", items: { type: "integer" }, maxItems: ASK_MAX_MATCHES }
+  },
+  required: ["answer", "tabs"]
+};
+function timeAgo(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1)
+    return "just now";
+  if (minutes < 60)
+    return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+}
+function catalogLines(entries, now) {
+  return entries.map((entry, i) => {
+    const d = entry.digest;
+    let site = entry.url;
+    try {
+      site = new URL(entry.url).hostname.replace(/^www\./, "");
+    } catch {}
+    const parts = [`[${i + 1}] ${entry.title}`, site];
+    if (d?.kind && d.kind !== "other")
+      parts.push(d.kind);
+    if (d?.gist)
+      parts.push(d.topics.length ? `${d.gist} (${d.topics.join(", ")})` : d.gist);
+    if (entry.lastAccessed > 0)
+      parts.push(`viewed ${timeAgo(now - entry.lastAccessed)}`);
+    if (entry.tabIds.length > 1)
+      parts.push(`open in ${entry.tabIds.length} tabs`);
+    return parts.join(" — ");
+  });
+}
+function askPrompt(lines, question) {
+  return `Open pages:
+${lines.join(`
+`)}
+
+Question: ${question}`;
+}
+function parseAskReply(text, entries) {
+  const raw = firstJsonObject(text);
+  if (!raw)
+    return { answer: text.trim(), matches: [] };
+  const answer = typeof raw.answer === "string" ? raw.answer.trim() : "";
+  const picks = Array.isArray(raw.tabs) ? raw.tabs : [];
+  const seen = new Set;
+  const matches = [];
+  for (const pick of picks) {
+    const n = typeof pick === "string" ? Number(pick) : pick;
+    if (!Number.isInteger(n) || n < 1 || n > entries.length || seen.has(n))
+      continue;
+    seen.add(n);
+    matches.push(entries[n - 1]);
+    if (matches.length === ASK_MAX_MATCHES)
+      break;
+  }
+  return { answer, matches };
+}
 
 // src/tab-reading/nano.ts
 var OFFSCREEN_TARGET = "tab-reading-offscreen";
@@ -175,12 +241,84 @@ async function readPage(request) {
     session.destroy();
   }
 }
+async function askNano(lines, question) {
+  const unavailable = await nanoUnavailableReason();
+  if (unavailable)
+    return unavailable;
+  const session = await LanguageModel.create({ ...OPTIONS, initialPrompts: [{ role: "system", content: ASK_SYSTEM }] });
+  try {
+    const room = session.contextWindow - session.contextUsage - 300;
+    const fits = async (k) => await session.measureContextUsage(askPrompt(lines.slice(0, k), question), { responseConstraint: ASK_SCHEMA }) <= room;
+    let k = lines.length;
+    if (!await fits(k)) {
+      let low = 0, high = k;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (await fits(mid))
+          low = mid;
+        else
+          high = mid - 1;
+      }
+      k = low;
+    }
+    if (k === 0 && lines.length)
+      return { ok: false, error: "The question is too long for Gemini Nano." };
+    return { ok: true, considered: k, reply: await session.prompt(askPrompt(lines.slice(0, k), question), { responseConstraint: ASK_SCHEMA }) };
+  } finally {
+    session.destroy();
+  }
+}
 async function downloadNano(onProgress) {
   const session = await LanguageModel.create({
     ...OPTIONS,
     monitor: (m) => m.addEventListener("downloadprogress", (event) => onProgress(event.loaded))
   });
   session.destroy();
+}
+
+// src/tab-reading/ask.ts
+function esc(text = "") {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function mountAsk(root, { closeOnPick = false } = {}) {
+  root.innerHTML = `<form class="ask"><input type="search" name="question" maxlength="500" autocomplete="off" placeholder="Ask about your open tabs…" aria-label="Ask about your open tabs"></form>
+<div class="ask-result" aria-live="polite"><p class="ask-answer"></p><ul class="ask-matches"></ul><p class="muted ask-note"></p></div>`;
+  const form = root.querySelector("form");
+  const input = form.querySelector("input");
+  const answer = root.querySelector(".ask-answer");
+  const list = root.querySelector(".ask-matches");
+  const note = root.querySelector(".ask-note");
+  let asked = 0;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const question = input.value.trim();
+    if (!question)
+      return;
+    const ticket = ++asked;
+    answer.classList.remove("error");
+    answer.textContent = "Thinking…";
+    list.innerHTML = "";
+    note.textContent = "";
+    const response = await chrome.runtime.sendMessage({ type: "ask-tabs", question }).catch((error) => ({ ok: false, error: error.message }));
+    if (ticket !== asked)
+      return;
+    if (!response.ok || response.error) {
+      answer.classList.add("error");
+      answer.textContent = response.error || "Could not answer.";
+      return;
+    }
+    const result = response;
+    answer.textContent = result.answer || "";
+    list.innerHTML = result.matches.map((m) => `<li><a href="${esc(m.url)}" data-focus-tab="${m.tabId}" title="${esc(m.url)}">${esc(m.title)}</a>${m.tabs > 1 ? `<span class="badge">×${m.tabs}</span>` : ""}${m.gist ? `<div class="muted">${esc(m.gist)}</div>` : ""}</li>`).join("");
+    list.querySelectorAll("[data-focus-tab]").forEach((a) => a.onclick = async (e) => {
+      e.preventDefault();
+      await chrome.runtime.sendMessage({ type: "focus-tab", tabId: Number(a.dataset.focusTab) }).catch(() => {});
+      if (closeOnPick)
+        window.close();
+    });
+    const who = result.model === "claude" ? "Claude" : "Gemini Nano";
+    note.textContent = !result.total ? "" : result.considered < result.total ? `${who} looked at the ${result.considered} most recently viewed of your ${result.total} pages.${result.model === "nano" ? " Choose Claude in Settings to search all of them." : ""}` : `Answered by ${who} from ${result.total} open page${result.total === 1 ? "" : "s"}.`;
+  };
 }
 
 // src/tab-reading/dashboard.ts
@@ -196,7 +334,7 @@ async function saveSetting(key, value) {
   const { settings } = await chrome.storage.local.get("settings");
   await chrome.storage.local.set({ settings: { ...DEFAULTS, ...settings || {}, [key]: value } });
 }
-function esc(text = "") {
+function esc2(text = "") {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 function host(url) {
@@ -208,16 +346,16 @@ function host(url) {
 }
 function rowHtml(entry) {
   const d = entry.digest;
-  const detail = !d ? `<span class="muted">Not read yet</span>` : d.unreadable ? `<span class="muted">Claude can't read this page</span>` : esc(d.gist || "");
+  const detail = !d ? `<span class="muted">Not read yet</span>` : d.unreadable ? `<span class="muted">Claude can't read this page</span>` : esc2(d.gist || "");
   const badges = [
-    d?.kind && d.kind !== "other" ? `<span class="badge">${esc(d.kind)}</span>` : "",
+    d?.kind && d.kind !== "other" ? `<span class="badge">${esc2(d.kind)}</span>` : "",
     entry.tabIds.length > 1 ? `<span class="badge" title="Open in ${entry.tabIds.length} tabs">×${entry.tabIds.length}</span>` : ""
   ].join("");
-  return `<li class="tab-entry" data-key="${esc(entry.key)}"><div class="tab-entry-head"><a href="${esc(entry.url)}" data-focus-tab="${entry.tabIds[0]}" title="${esc(entry.url)}">${esc(entry.title)}</a>${badges}<span class="spacer"></span><span class="muted">${esc(host(entry.url))}</span></div><div class="tab-gist">${detail}</div></li>`;
+  return `<li class="tab-entry" data-key="${esc2(entry.key)}"><div class="tab-entry-head"><a href="${esc2(entry.url)}" data-focus-tab="${entry.tabIds[0]}" title="${esc2(entry.url)}">${esc2(entry.title)}</a>${badges}<span class="spacer"></span><span class="muted">${esc2(host(entry.url))}</span></div><div class="tab-gist">${detail}</div></li>`;
 }
 function statusText(state) {
   if (!state.enabled || !state.pageAccess)
-    return "Tab reading is off. Turn it on in Settings to let Claude read your open tabs.";
+    return "Tab reading is off. Turn it on in Settings to get a summary of each open page.";
   if (state.needsKey)
     return "Add your Anthropic API key in Settings to read tabs with Claude.";
   if (state.error)
@@ -318,4 +456,5 @@ chrome.tabs.onUpdated.addListener((_id, change) => {
 });
 chrome.tabs.onRemoved.addListener(later);
 chrome.tabs.onActivated.addListener(later);
+mountAsk($("#tabAsk"));
 renderTabs();

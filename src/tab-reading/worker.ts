@@ -2,12 +2,14 @@
 // that have no digest yet, one page at a time.
 import { askClaude, type ClaudeSettings } from "./claude.ts";
 import {
-  DIGEST_SYSTEM, READ_LIMITS, ReaderError, digestRequest, parseDigestReply, pruneDigest, tabList,
-  type Digest, type DigestStore, type PageReader, type PageText, type TabEntry
+  ASK_SYSTEM, DIGEST_SYSTEM, READ_LIMITS, ReaderError, askPrompt, catalogLines, digestRequest, parseAskReply, parseDigestReply, pruneDigest, tabList,
+  type Answerer, type Digest, type DigestStore, type PageReader, type PageText, type TabEntry
 } from "./core.ts";
 import { OFFSCREEN_TARGET, type NanoReply } from "./nano.ts";
 
-export interface ReadingSettings extends ClaudeSettings { tabFeaturesEnabled: boolean; tabReadingEnabled: boolean; stripTracking: boolean; pageReader: PageReader }
+export interface ReadingSettings extends ClaudeSettings { tabFeaturesEnabled: boolean; tabReadingEnabled: boolean; stripTracking: boolean; pageReader: PageReader; askModel: Answerer }
+export interface AskMatch { tabId: number; title: string; url: string; gist: string | null; tabs: number }
+export interface AskResult { answer: string | null; error: string | null; matches: AskMatch[]; considered: number; total: number; model: Answerer }
 export interface ReadingState {
   featureEnabled: boolean; enabled: boolean; pageAccess: boolean; reader: PageReader; needsKey: boolean; error: string | null;
   entries: TabEntry[]; tabCount: number;
@@ -30,7 +32,7 @@ async function ensureOffscreen(): Promise<void> {
 async function summarize(cfg: ReadingSettings, request: string): Promise<string> {
   if (cfg.pageReader === "claude") return askClaude(cfg, DIGEST_SYSTEM, request);
   await ensureOffscreen();
-  const reply = await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, request }) as NanoReply | undefined;
+  const reply = await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, type: "read", request }) as NanoReply | undefined;
   if (!reply?.ok) throw new ReaderError(reply?.error || "Gemini Nano did not answer.", reply?.transient ?? true, reply?.pageOnly ?? false);
   return reply.reply || "";
 }
@@ -135,4 +137,40 @@ export async function focusTab(tabId: number): Promise<{ focused: number | null 
   } catch {
     return { focused: null }; // the tab closed after the list was drawn
   }
+}
+
+// Claude sees at most this many pages per question (about 25k tokens); Gemini Nano sees as many as fit its context window.
+const CLAUDE_ASK_PAGES = 400;
+
+export async function askTabs(cfg: ReadingSettings, question: string): Promise<AskResult> {
+  const model: Answerer = cfg.askModel === "claude" ? "claude" : "nano";
+  const q = question.trim().slice(0, 500);
+  const [tabs, digest] = await Promise.all([chrome.tabs.query({}), readDigest()]);
+  const entries = tabList(tabs, digest, cfg.stripTracking);
+  const result: AskResult = { answer: null, error: null, matches: [], considered: 0, total: entries.length, model };
+  if (!cfg.tabFeaturesEnabled) return { ...result, error: "Turn on the Tabs list in Settings to ask about your tabs." };
+  if (!q) return { ...result, error: "Type a question about your open tabs." };
+  if (!entries.length) return { ...result, answer: "You have no open web pages." };
+  const lines = catalogLines(entries, Date.now());
+  let reply = "";
+  try {
+    if (model === "claude") {
+      result.considered = Math.min(lines.length, CLAUDE_ASK_PAGES);
+      reply = await askClaude(cfg, ASK_SYSTEM, askPrompt(lines.slice(0, result.considered), q), 600);
+    } else {
+      await ensureOffscreen();
+      const nano = await chrome.runtime.sendMessage({ target: OFFSCREEN_TARGET, type: "ask", lines, question: q }) as NanoReply | undefined;
+      if (!nano?.ok) throw new ReaderError(nano?.error || "Gemini Nano did not answer.");
+      result.considered = nano.considered ?? 0;
+      reply = nano.reply || "";
+    }
+  } catch (error) {
+    if (!(error instanceof ReaderError)) throw error;
+    return { ...result, error: error.message }; // explained to the user, not a bug
+  }
+  const { answer, matches } = parseAskReply(reply, entries.slice(0, result.considered));
+  return {
+    ...result, answer: answer || (matches.length ? "These look like a match:" : "Nothing in your open tabs matches that."),
+    matches: matches.map((m) => ({ tabId: m.tabIds[0], title: m.title, url: m.url, gist: m.digest?.gist || null, tabs: m.tabIds.length }))
+  };
 }

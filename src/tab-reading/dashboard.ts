@@ -3,6 +3,7 @@ import { DEFAULTS } from "../../extension/core.js";
 import type { ReadingState } from "./worker.ts";
 import type { TabEntry } from "./core.ts";
 import { downloadNano } from "./nano.ts";
+import { mountAsk } from "./ask.ts";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const ALL_PAGES = { origins: ["<all_urls>"] };
@@ -37,7 +38,7 @@ function rowHtml(entry: TabEntry): string {
 }
 
 function statusText(state: ReadingState): string {
-  if (!state.enabled || !state.pageAccess) return "Tab reading is off. Turn it on in Settings to let Claude read your open tabs.";
+  if (!state.enabled || !state.pageAccess) return "Tab reading is off. Turn it on in Settings to get a summary of each open page.";
   if (state.needsKey) return "Add your Anthropic API key in Settings to read tabs with Claude.";
   if (state.error) return state.error;
   const unread = state.entries.filter((e) => !e.digest).length;
@@ -126,4 +127,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.tabs.onUpdated.addListener((_id, change) => { if (change.title || change.url) later(); });
 chrome.tabs.onRemoved.addListener(later);
 chrome.tabs.onActivated.addListener(later);
+mountAsk($("#tabAsk"));
 renderTabs();

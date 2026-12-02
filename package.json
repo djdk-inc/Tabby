@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build src/tab-reading/worker.ts src/tab-reading/dashboard.ts src/tab-reading/offscreen.ts --outdir extension --entry-naming 'tab-reading-[name].[ext]' --target browser --format esm --banner '// Built from src/tab-reading by npm run build. Edit the TypeScript source, not this file.'",
+    "build": "bun build src/tab-reading/worker.ts src/tab-reading/dashboard.ts src/tab-reading/offscreen.ts src/tab-reading/popup.ts --outdir extension --entry-naming 'tab-reading-[name].[ext]' --target browser --format esm --banner '// Built from src/tab-reading by npm run build. Edit the TypeScript source, not this file.'",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && playwright test",
     "test:unit": "node --test tests/core.test.js && bun test tests/tab-reading.test.ts",
