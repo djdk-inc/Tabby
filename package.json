@@ -4,13 +4,14 @@
   "private": true,
   "scripts": {
     "build": "bun scripts/build.ts",
-    "typecheck": "tsc -p . && tsc -p tests/e2e",
+    "typecheck": "tsc -p . && tsc -p tests/e2e && tsc -p tests/chrome",
     "check": "bun scripts/check.ts",
     "test:unit": "bun test ./tests/unit",
     "evals": "bun evals/run.ts",
     "test:e2e": "bun run build && playwright test",
     "package": "bun scripts/package.ts",
     "test:release": "bun scripts/package.ts --test",
+    "test:chrome": "bun tests/chrome/update.ts",
     "test": "bun run check && bun run typecheck && bun run test:unit && bun run evals && bun run test:e2e",
     "flags:docs": "bun scripts/flags-docs.ts"
   },
@@ -18,6 +19,7 @@
     "@playwright/test": "1.56.1",
     "@types/bun": "^1.4.5",
     "@types/chrome": "^0.3.9",
+    "puppeteer-core": "25.19.0",
     "typescript": "^7.0.2"
   },
   "type": "module",

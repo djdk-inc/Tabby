@@ -31,6 +31,7 @@
     "playwright.config.ts"
   ],
   "exclude": [
-    "tests/e2e/**/*.spec.ts"
+    "tests/e2e/**/*.spec.ts",
+    "tests/chrome"
   ]
 }

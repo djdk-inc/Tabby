@@ -1,0 +1,7 @@
+{
+  // Like tests/e2e: code evaluated inside Chrome pages returns untyped JSON.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "noImplicitAny": false, "strictNullChecks": false, "noUncheckedIndexedAccess": false },
+  "include": ["./*.ts"],
+  "exclude": []
+}
