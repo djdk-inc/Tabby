@@ -4,7 +4,7 @@ import {
 } from "./core.js";
 import { UserFacingError } from "./errors.js";
 import { reloadIfFolderUpdated } from "./self-update.js";
-import { focusTab, forgetReadPages, readOpenTabs, readingState } from "./tab-reading-worker.js";
+import { askTabs, focusTab, forgetReadPages, readOpenTabs, readingState } from "./tab-reading-worker.js";
 
 const COLORS = ["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange", "grey"];
 const organizing = new Map();
@@ -347,6 +347,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "tab-reading-state": return readingState(await settings());
       case "forget-read-pages": await forgetReadPages(); return {};
       case "focus-tab": return focusTab(message.tabId);
+      case "ask-tabs": return askTabs(await settings(), message.question || "");
       case "delete-session": {
         const { sessions = [] } = await chrome.storage.local.get("sessions");
         await chrome.storage.local.set({ sessions: sessions.filter((x) => x.id !== message.id) }); return { deleted: 1 };

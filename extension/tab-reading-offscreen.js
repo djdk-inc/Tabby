@@ -20,6 +20,7 @@ var DEFAULTS = {
   tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
+  askModel: "nano",
   anthropicApiKey: "",
   claudeModel: "claude-haiku-5-5",
   claudeEndpoint: "https://api.anthropic.com/v1/messages"
@@ -135,6 +136,71 @@ function pruneDigest(digest, openKeys, limit = DIGEST_LIMIT) {
   const ranked = Object.entries(digest).sort(([ka, a], [kb, b]) => Number(open.has(kb)) - Number(open.has(ka)) || b.readAt - a.readAt);
   return Object.fromEntries(ranked.slice(0, Math.max(limit, [...open].filter((k) => (k in digest)).length)));
 }
+var ASK_MAX_MATCHES = 5;
+var ASK_SYSTEM = `You help a person find and understand their open browser tabs. You get a numbered list of their open pages (title, site, kind, a one-line summary when one exists, and when they last looked at it) and a question that is often vague, like "that article about the news thing". Answer only from the list. Point to the pages that match, best first; if nothing fits, say so and point to none.
+Reply with JSON only: {"answer": "<one to three short sentences>", "tabs": [<numbers of the matching pages, best first, at most ${ASK_MAX_MATCHES}>]}`;
+var ASK_SCHEMA = {
+  type: "object",
+  properties: {
+    answer: { type: "string" },
+    tabs: { type: "array", items: { type: "integer" }, maxItems: ASK_MAX_MATCHES }
+  },
+  required: ["answer", "tabs"]
+};
+function timeAgo(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 1)
+    return "just now";
+  if (minutes < 60)
+    return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
+}
+function catalogLines(entries, now) {
+  return entries.map((entry, i) => {
+    const d = entry.digest;
+    let site = entry.url;
+    try {
+      site = new URL(entry.url).hostname.replace(/^www\./, "");
+    } catch {}
+    const parts = [`[${i + 1}] ${entry.title}`, site];
+    if (d?.kind && d.kind !== "other")
+      parts.push(d.kind);
+    if (d?.gist)
+      parts.push(d.topics.length ? `${d.gist} (${d.topics.join(", ")})` : d.gist);
+    if (entry.lastAccessed > 0)
+      parts.push(`viewed ${timeAgo(now - entry.lastAccessed)}`);
+    if (entry.tabIds.length > 1)
+      parts.push(`open in ${entry.tabIds.length} tabs`);
+    return parts.join(" — ");
+  });
+}
+function askPrompt(lines, question) {
+  return `Open pages:
+${lines.join(`
+`)}
+
+Question: ${question}`;
+}
+function parseAskReply(text, entries) {
+  const raw = firstJsonObject(text);
+  if (!raw)
+    return { answer: text.trim(), matches: [] };
+  const answer = typeof raw.answer === "string" ? raw.answer.trim() : "";
+  const picks = Array.isArray(raw.tabs) ? raw.tabs : [];
+  const seen = new Set;
+  const matches = [];
+  for (const pick of picks) {
+    const n = typeof pick === "string" ? Number(pick) : pick;
+    if (!Number.isInteger(n) || n < 1 || n > entries.length || seen.has(n))
+      continue;
+    seen.add(n);
+    matches.push(entries[n - 1]);
+    if (matches.length === ASK_MAX_MATCHES)
+      break;
+  }
+  return { answer, matches };
+}
 
 // src/tab-reading/nano.ts
 var OFFSCREEN_TARGET = "tab-reading-offscreen";
@@ -175,6 +241,33 @@ async function readPage(request) {
     session.destroy();
   }
 }
+async function askNano(lines, question) {
+  const unavailable = await nanoUnavailableReason();
+  if (unavailable)
+    return unavailable;
+  const session = await LanguageModel.create({ ...OPTIONS, initialPrompts: [{ role: "system", content: ASK_SYSTEM }] });
+  try {
+    const room = session.contextWindow - session.contextUsage - 300;
+    const fits = async (k) => await session.measureContextUsage(askPrompt(lines.slice(0, k), question), { responseConstraint: ASK_SCHEMA }) <= room;
+    let k = lines.length;
+    if (!await fits(k)) {
+      let low = 0, high = k;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (await fits(mid))
+          low = mid;
+        else
+          high = mid - 1;
+      }
+      k = low;
+    }
+    if (k === 0 && lines.length)
+      return { ok: false, error: "The question is too long for Gemini Nano." };
+    return { ok: true, considered: k, reply: await session.prompt(askPrompt(lines.slice(0, k), question), { responseConstraint: ASK_SCHEMA }) };
+  } finally {
+    session.destroy();
+  }
+}
 async function downloadNano(onProgress) {
   const session = await LanguageModel.create({
     ...OPTIONS,
@@ -187,6 +280,7 @@ async function downloadNano(onProgress) {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.target !== OFFSCREEN_TARGET)
     return;
-  readPage(message.request).then(sendResponse, (error) => sendResponse({ ok: false, error: `Gemini Nano failed: ${error.message}`, transient: true }));
+  const work = message.type === "ask" ? askNano(message.lines, message.question) : readPage(message.request);
+  work.then(sendResponse, (error) => sendResponse({ ok: false, error: `Gemini Nano failed: ${error.message}`, transient: true }));
   return true;
 });

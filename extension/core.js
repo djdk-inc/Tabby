@@ -17,6 +17,7 @@ export const DEFAULTS = {
   tabFeaturesEnabled: false,
   tabReadingEnabled: false,
   pageReader: "nano",
+  askModel: "nano",
   anthropicApiKey: "",
   claudeModel: "claude-haiku-5-5",
   claudeEndpoint: "https://api.anthropic.com/v1/messages"

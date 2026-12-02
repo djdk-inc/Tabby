@@ -7,7 +7,8 @@ const sourceExtensionPath = path.resolve(process.env.TABBY_EXTENSION_PATH || "ex
 let context, extensionId, server, origin, profilePath, extensionPath;
 const claudeRequests = [];
 
-// Stand-in for the Anthropic Messages API. Tab reading gets "Summary of <page title>".
+// Stand-in for the Anthropic Messages API. Tab reading gets "Summary of <page title>";
+// a question gets the page whose line mentions the port strike.
 function fakeClaude(req, res) {
   res.setHeader("access-control-allow-origin", "*");
   res.setHeader("access-control-allow-headers", "*");
@@ -18,8 +19,14 @@ function fakeClaude(req, res) {
     const request = JSON.parse(body);
     claudeRequests.push({ headers: req.headers, body: request });
     const user = request.messages[0].content;
-    const title = /^Title: (.*)$/m.exec(user)?.[1] || "untitled";
-    const text = `Here you go:\n{"gist": "Summary of ${title}", "kind": "article", "topics": ["fixtures"]}`;
+    let text;
+    if (request.system.startsWith("You help a person find")) {
+      const n = /^\[(\d+)\][^\n]*Port strike/m.exec(user)?.[1];
+      text = JSON.stringify({ answer: n ? "That's the port strike article." : "Nothing matches.", tabs: n ? [Number(n), 999] : [] });
+    } else {
+      const title = /^Title: (.*)$/m.exec(user)?.[1] || "untitled";
+      text = `Here you go:\n{"gist": "Summary of ${title}", "kind": "article", "topics": ["fixtures"]}`;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ content: [{ type: "text", text }] }));
   });
@@ -83,6 +90,7 @@ test("popup and dashboard render as real extension pages", async () => {
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   await expect(page.getByRole("heading", { name:"Tabby" })).toBeVisible();
   await expect(page.locator("button")).toHaveText(["Organize", "Sessions", "Settings"]);
+  await expect(page.getByRole("searchbox")).toHaveCount(0); // the ask box belongs to the Tabs list feature, off by default
   await expect(page.getByText("A calmer browser")).toHaveCount(0);
   await expect(page.locator("#focusStatus")).toHaveText("Focus hours are active: up to 3 tabs per limited domain across all windows.");
   const opened = context.waitForEvent("page"); await page.getByRole("button", { name:"Settings" }).click();
@@ -615,5 +623,48 @@ test("Gemini Nano reads pages through the offscreen document and says plainly wh
   await expect(dash.locator("#tabReadingStatus")).toHaveText(tabReadingError);
   await expect(dash.locator(`.tab-entry[data-key="${origin}/b?nano=1"]`)).toContainText("Not read yet");
   await setSettings({ tabReadingEnabled:false });
+  await setSettings({ tabFeaturesEnabled:false });
+  expect((await rpc("ask-tabs", { question:"anything" })).error).toBe("Turn on the Tabs list in Settings to ask about your tabs.");
+  await Promise.all([dash, page].map((p) => p.close()));
+});
+
+test("asking a vague question in the popup finds the right tab across all open tabs", async () => {
+  await setSettings({ tabFeaturesEnabled:true, askModel:"claude", anthropicApiKey:"test-key", claudeEndpoint:`${origin}/v1/messages` });
+  const page = await context.newPage(); await page.goto(`${origin}/b?ask=1`);
+  const { tabDigest = {} } = await api("storage", "tabDigest");
+  await api("setStorage", { tabDigest:{ ...tabDigest, [`${origin}/b?ask=1`]:{ title:"Beta Two", readAt:Date.now(), gist:"Port strike talks resume", kind:"news", topics:["ports", "labor"] } } });
+
+  const popup = await context.newPage(); await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.getByRole("searchbox", { name:"Ask about your open tabs" }).fill("that news thing about the ports");
+  await popup.keyboard.press("Enter");
+  await expect(popup.locator(".ask-answer")).toHaveText("That's the port strike article.");
+  const match = popup.locator(".ask-matches li");
+  await expect(match).toHaveCount(1); // the out-of-range pick is dropped
+  await expect(match).toContainText("Port strike talks resume");
+  await expect(popup.locator(".ask-note")).toHaveText(/^Answered by Claude from \d+ open pages?\.$/);
+
+  const asked = claudeRequests.at(-1);
+  expect(asked.body.system).toMatch(/^You help a person find/);
+  expect(asked.body.messages[0].content).toContain("news — Port strike talks resume (ports, labor)");
+  expect(asked.body.messages[0].content).toMatch(/Question: that news thing about the ports$/);
+
+  const control = await context.newPage(); await control.goto(`chrome-extension://${extensionId}/dashboard.html`);
+  await match.getByRole("link").click();
+  await expect.poll(async () => popup.isClosed()).toBe(true); // the popup closes after switching tabs
+  await expect.poll(() => control.evaluate(async () => (await chrome.tabs.query({ active:true })).map((t) => t.url))).toContain(`${origin}/b?ask=1`);
+  await Promise.all([control, page].map((p) => p.close()));
+});
+
+test("asking with Gemini Nano explains when it can't run and sends nothing anywhere", async () => {
+  await setSettings({ tabFeaturesEnabled:true, askModel:"nano" });
+  const page = await context.newPage(); await page.goto(`${origin}/a?nano-ask=1`);
+  const before = claudeRequests.length;
+  const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html#tabs`);
+  await dash.getByRole("searchbox", { name:"Ask about your open tabs" }).fill("where was that recipe");
+  await dash.keyboard.press("Enter");
+  await expect(dash.locator("#tabAsk .ask-answer.error")).toHaveText(/^Gemini Nano isn't available/);
+  expect(claudeRequests.length).toBe(before);
+  await setSettings({ tabFeaturesEnabled:false });
+  expect((await rpc("ask-tabs", { question:"anything" })).error).toBe("Turn on the Tabs list in Settings to ask about your tabs.");
   await Promise.all([dash, page].map((p) => p.close()));
 });
