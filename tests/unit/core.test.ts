@@ -1,11 +1,12 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
-  canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
+  DEFAULTS, canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
   addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded,
   type ErrorEntry, type MergeStep, type WindowLike
 } from "../../src/core";
 import { sessionsToCsv } from "../../src/export";
+import { parseFlags } from "../../src/flags";
 import { reloadReason } from "../../src/self-update";
 
 test("domain and subdomain labels", () => {
@@ -78,7 +79,8 @@ test("groups are in order only when alphabetical, contiguous, and before ungroup
 
 test("old default 9-5 weekday schedule moves to on/all-day/every-day; customized ones are kept", () => {
   const old = { focusLimitEnabled: false, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], groupingMode: "subdomain" as const };
-  assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
+  // An untouched "off" follows the current default, which the focusLimitOnByDefault flag sets.
+  assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: DEFAULTS.focusLimitEnabled, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   assert.deepEqual(upgradeFocusDefaults({ ...old, focusLimitEnabled: true }), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   const custom = { ...old, focusEnd: "18:00" };
   assert.equal(upgradeFocusDefaults(custom), custom);
@@ -117,4 +119,11 @@ test("self-update reloads for a newer folder, or for code that is not the folder
   assert.equal(reloadReason("2.7.0", "2.7.0", "2.7.0"), null);
   assert.equal(reloadReason("2.7.0", "2.7.0", null), null);              // unbuilt source
   assert.equal(reloadReason(undefined, "2.7.0", "2.6.1"), null);         // manifest unreadable: do nothing
+});
+
+test("feature flags parse strictly: a typo or a non-boolean fails the build instead of shipping the default", () => {
+  assert.deepEqual(parseFlags(undefined), {});
+  assert.deepEqual(parseFlags(" focusLimitOnByDefault = true "), { focusLimitOnByDefault: true });
+  assert.throws(() => parseFlags("focusLimitOnByDefualt=true"), /Unknown feature flag/);
+  assert.throws(() => parseFlags("focusLimitOnByDefault=yes"), /must be true or false/);
 });

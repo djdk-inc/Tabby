@@ -3,6 +3,7 @@
 // the version is written).
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { parseFlags } from "../src/flags";
 
 const root = path.resolve(import.meta.dir, "..");
 export const outdir = path.join(root, "dist");
@@ -23,7 +24,8 @@ export async function build(): Promise<string> {
     minify: false,
     naming: "[name].js",
     // The code knows which version it is, so a page or worker can tell stale code apart (src/self-update.ts).
-    define: { TABBY_BUILD_VERSION: JSON.stringify(version) }
+    // Feature flags for this build (src/flags.ts); TABBY_FLAGS="name=true,…" overrides the defaults.
+    define: { TABBY_BUILD_VERSION: JSON.stringify(version), TABBY_BUILD_FLAGS: JSON.stringify(parseFlags(process.env.TABBY_FLAGS)) }
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);

@@ -112,20 +112,27 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
   }
 });
 
-test("a first install has defaults on and works with no saved data", async () => {
+test("a first install has the focus limit off, the other defaults on, and works with no saved data", async () => {
   const { work, folder } = stageInstall(JSON.parse(fs.readFileSync(path.join(extensionPath, "manifest.json"), "utf8")).version);
   const context = await launch(path.join(work, "profile"), servers, folder);
   try {
     const id = await extensionIdOf(context);
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
-    await expect(popup.locator("#focusStatus")).toHaveText("Focus hours are active: up to 3 tabs per limited domain across all windows.");
+    // Off by default (feature flag focusLimitOnByDefault): a fourth tab on a listed site stays open.
+    await expect(popup.locator("#focusStatus")).toHaveText("Focus tab limits are off. Configure them in Settings.");
+    const onX = async () => (await popup.evaluate(() => chrome.tabs.query({}))).filter((t: { url?: string; pendingUrl?: string }) => (t.pendingUrl || t.url || "").includes("first-install-")).length;
+    for (let i = 1; i <= 4; i++) await popup.evaluate((url) => chrome.tabs.create({ url, active: false }), `https://x.com/first-install-${i}`);
+    await expect.poll(onX).toBe(4);
+    await popup.waitForTimeout(1500);
+    expect(await onX()).toBe(4);
     const dash = await context.newPage();
     await dash.goto(`chrome-extension://${id}/dashboard.html`);
     await expect(dash.locator("#sessionList")).toContainText("No sessions yet.");
     await dash.getByRole("button", { name: "Saved" }).click();
     await expect(dash.locator("#savedCount")).toHaveText("0 URLs");
     await dash.getByRole("button", { name: "Settings" }).click();
+    await expect(dash.locator('[data-setting="focusLimitEnabled"]')).not.toBeChecked();
     await expect(dash.locator('[data-setting="focusDomains"]')).toHaveValue("youtube.com\nreddit.com\nx.com\ninstagram.com\ntiktok.com");
     expect(await dash.evaluate(async () => (await chrome.storage.local.get("errorLog")).errorLog ?? [])).toEqual([]);
   } finally {
