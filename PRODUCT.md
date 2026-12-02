@@ -139,6 +139,8 @@ Chrome may leave a conflicting shortcut unassigned; set it at `chrome://extensio
 
 Nothing leaves your computer.
 
+Least privilege: Tabby asks only for what its features need. A feature that needs more asks when you turn it on, so a default install never grows.
+
 - `tabs`, `tabGroups`: organize
 - `storage`: settings, sessions and error log
 - `alarms`: per-minute collapse and update check
