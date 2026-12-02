@@ -22,6 +22,7 @@
 
 - **Repo rules** (`bun run check`) and **strict types** (`bun run typecheck`).
 - **Unit tests** (`tests/unit/`, `bun test`) cover only pure logic whose behavior is not obvious from the code. Tests that restate config, constants, or library behavior are not kept.
+- **Property tests** (`tests/unit/properties.test.ts`) check invariants over thousands of seeded random inputs, garbage included. A failure prints its seed; `TABBY_SEED=<seed>` reproduces it. Nightly CI runs 25× the inputs and repeats the browser suite 3× on Linux and macOS.
 - **Browser tests** (`tests/e2e/`) load the real built extension and drive real `chrome.*` APIs; nothing is mocked. They never take over the user's screen: Playwright runs Chromium's new headless mode (`channel: "chromium"`), and a visible browser runs only when someone asks to watch (`TABBY_HEADED=1`). They never touch the network: real hosts used in tests (example.com, iana.org, x.com) resolve to a local HTTPS server (`tests/e2e/harness.ts`).
 - A reported bug gets a test that fails before the fix and passes after it. Races get a randomized test (see the tab-strip layout test).
 - Behavior automation cannot reach is named as untested in the PR, with a short manual check. Today that is: incognito (automation cannot turn on **Allow in Incognito**).

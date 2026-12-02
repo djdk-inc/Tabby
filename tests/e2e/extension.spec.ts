@@ -520,3 +520,61 @@ test("with default settings, switching tabs collapses the group left and expands
   await x.close(); await yt.close(); await control.close();
 });
 
+test("the popup's Organize button runs the whole workflow and reports what it did", async () => {
+  const control = await context.newPage(); await control.goto(`chrome-extension://${extensionId}/dashboard.html`);
+  await control.evaluate(async () => { const { settings = {} } = await chrome.storage.local.get("settings"); await chrome.storage.local.set({ settings:{ ...settings, autoOrganize:false, dedupeOnNavigate:false, focusLimitEnabled:false } }); });
+  const one = await context.newPage(); await one.goto(`${origin}/a?popup-org=1`);
+  const dup = await context.newPage(); await dup.goto(`${origin}/a?popup-org=1#again`);
+  const popup = await context.newPage(); await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.getByRole("button", { name:"Organize" }).click();
+  await expect(popup.locator("#status")).toHaveText(/^Merged \d+ windows, removed [1-9]\d* duplicates, organized \d+ tabs, and collapsed \d+ groups\.$/);
+  const left = (await api("tabs", {})).filter((t) => t.url?.includes("popup-org=1"));
+  expect(left).toHaveLength(1); expect(left[0].groupId).toBeGreaterThanOrEqual(0);
+  await popup.close(); await control.close();
+});
+
+test("saving and removing a session through the dashboard buttons", async () => {
+  await api("setStorage", { sessions: [] });
+  const seed = await context.newPage(); await seed.goto(`${origin}/a?ui-session=1`);
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html#sessions`);
+  await expect(page.locator("#sessionList")).toContainText("No sessions yet.");
+  await page.getByRole("button", { name:"Save current session" }).click();
+  await expect(page.locator("details.session")).toHaveCount(1);
+  const card = page.locator("details.session").first(); await card.locator("summary").first().click();
+  await card.locator("details.window").first().locator("summary").click();
+  await expect(card.getByText(`${origin}/a?ui-session=1`)).toBeVisible();
+  await card.getByRole("button", { name:"Remove" }).click();
+  await expect(page.locator("#sessionList")).toContainText("No sessions yet.");
+  expect((await api("storage", ["sessions"])).sessions).toEqual([]);
+  await page.close(); await seed.close();
+});
+
+test("an emptied or out-of-range number setting keeps a sane value instead of saving 0", async () => {
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html#settings`);
+  const field = page.locator('[data-setting="inactiveMinutes"]');
+  await field.fill(""); await field.dispatchEvent("change"); await expect(page.getByText("Saved.")).toBeVisible();
+  expect((await api("storage", "settings")).settings.inactiveMinutes).toBe(30);
+  await field.fill("-5"); await field.dispatchEvent("change");
+  await expect.poll(async () => (await api("storage", "settings")).settings.inactiveMinutes).toBe(1);
+  await field.fill("99999"); await field.dispatchEvent("change");
+  await expect.poll(async () => (await api("storage", "settings")).settings.inactiveMinutes).toBe(10080);
+  await field.fill("30"); await field.dispatchEvent("change");
+  await page.close();
+});
+
+test("an uncaught error on an extension page reaches the error log with its page as the source", async () => {
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
+  await page.evaluate(() => { setTimeout(() => { throw new Error("e2e page boom"); }); });
+  await expect.poll(async () => ((await api("storage", "errorLog")).errorLog || []).find((e) => e.message === "e2e page boom")?.source).toBe("page:dashboard");
+  await page.close();
+});
+
+test("restoring a session whose tabs are already gone or malformed reports, never crashes the worker", async () => {
+  await api("setStorage", { sessions: [{ id:"weird", name:"Weird", createdAt:1, windows:[{ tabs:[] }, { tabs:[{ url:`${origin}/a?weird=1`, pinned:true }] }] }] });
+  const result = await rpc("restore-session", { id:"weird" });
+  expect(result.windows).toBe(1);
+  expect((await rpc("restore-window", { id:"weird", index:0 })).windows).toBe(0);
+  const missing = await (async () => { const p = await context.newPage(); await p.goto(`chrome-extension://${extensionId}/dashboard.html`); const r = await p.evaluate(() => chrome.runtime.sendMessage({ type:"restore-window", id:"weird", index:9 })); await p.close(); return r; })();
+  expect(missing).toEqual({ ok:false, error:"Window not found" });
+  expect((await rpc("focus-status")).ok).toBe(true); // worker still answering
+});

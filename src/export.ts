@@ -27,7 +27,10 @@ export function savedToCsv(entries: SavedUrl[]): string {
   return rows.map((row) => row.map(csvCell).join(",")).join("\n");
 }
 
+// Spreadsheet apps run a cell starting with = + - @ (or tab/CR) as a formula; a saved page title
+// is untrusted text, so such cells get a leading apostrophe.
 function csvCell(value: unknown): string {
-  const text = String(value ?? "");
+  let text = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
