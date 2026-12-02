@@ -9,7 +9,8 @@
     "48": "icons/tabby-48.png",
     "128": "icons/tabby-128.png"
   },
-  "permissions": ["tabs", "tabGroups", "storage", "alarms", "downloads"],
+  "permissions": ["tabs", "tabGroups", "storage", "alarms", "downloads", "scripting", "offscreen"],
+  "optional_host_permissions": ["<all_urls>"],
   "background": { "service_worker": "service-worker.js", "type": "module" },
   "action": {
     "default_popup": "popup.html",

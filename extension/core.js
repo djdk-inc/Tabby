@@ -13,7 +13,13 @@ export const DEFAULTS = {
   focusStart: "00:00",
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
-  focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"]
+  focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"],
+  tabFeaturesEnabled: false,
+  tabReadingEnabled: false,
+  pageReader: "nano",
+  anthropicApiKey: "",
+  claudeModel: "claude-haiku-5-5",
+  claudeEndpoint: "https://api.anthropic.com/v1/messages"
 };
 
 export const FOCUS_TAB_LIMIT = 3;
@@ -218,3 +224,4 @@ export function adjacentTabId(tabs, activeId, step) {
   if (at < 0 || ordered.length < 2) return null;
   return ordered[(at + step + ordered.length) % ordered.length].id;
 }
+
