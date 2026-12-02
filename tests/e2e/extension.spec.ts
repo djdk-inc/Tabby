@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs";
-import { extensionIdOf, extensionPath, launch, normalizeShortcut, startServers, type Servers } from "./harness";
+import { extensionIdOf, extensionPath, launch, launchUpdated, normalizeShortcut, startServers, type Servers } from "./harness";
 
 // Test code drives the real chrome.* APIs inside extension pages, where types add nothing.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -440,7 +440,15 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
   const manifestPath = path.join(extDir, "manifest.json"); const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const relaunch = () => launch(path.join(work, "profile"), servers, extDir);
   const idOf = extensionIdOf;
-  fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: "2.0.0" }));
+  // An old install has old code too: the build stamps its version into the JS as well as the manifest.
+  const stamp = (to: string) => {
+    fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: to }));
+    for (const file of fs.readdirSync(extDir).filter((f) => f.endsWith(".js"))) {
+      const src = fs.readFileSync(path.join(extensionPath, file), "utf8");
+      fs.writeFileSync(path.join(extDir, file), src.replaceAll(`"${manifest.version}"`, JSON.stringify(to)));
+    }
+  };
+  stamp("2.0.0");
   let ctx = await relaunch(); let id = await idOf(ctx);
   let page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
   // Storage as a pre-2.1.1 install leaves it: user's settings saved, no migration marker.
@@ -449,8 +457,8 @@ test("updating over an enabled 9-5 weekday schedule makes it all day, and a 4th 
     await chrome.storage.local.set({ settings: { focusLimitEnabled: true, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], focusDomains: [o], dedupeOnNavigate: false } });
   }, new URL(origin).hostname);
   await ctx.close();
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-  ctx = await relaunch(); id = await idOf(ctx);
+  stamp(manifest.version);
+  ctx = await launchUpdated(path.join(work, "profile"), servers, extDir, id, manifest.version);
   page = await ctx.newPage(); await page.goto(`chrome-extension://${id}/dashboard.html`);
   await expect.poll(async () => { const { settings } = await page.evaluate(() => chrome.storage.local.get("settings")); return [settings.focusLimitEnabled, settings.focusStart, settings.focusEnd, settings.focusDays.length]; }, { timeout: 10000 })
     .toEqual([true, "00:00", "00:00", 7]);

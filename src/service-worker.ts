@@ -5,7 +5,7 @@ import {
 } from "./core";
 import { UserFacingError } from "./errors";
 import type { FocusStatus } from "./messages";
-import { reloadIfFolderUpdated } from "./self-update";
+import { BUILD_VERSION, reloadIfFolderUpdated } from "./self-update";
 
 type Tab = chrome.tabs.Tab;
 type GroupColor = `${chrome.tabGroups.Color}`;
@@ -116,10 +116,17 @@ function recordError(error: unknown, source: string): Promise<void> {
   errorLogQueue = errorLogQueue.then(async () => {
     const { errorLog = [] } = await chrome.storage.local.get("errorLog") as { errorLog?: ErrorEntry[] };
     await chrome.storage.local.set({ errorLog: addToErrorLog(errorLog, entry, new Date().toISOString()) });
-    clearTimeout(errorFileTimer);
-    errorFileTimer = setTimeout(() => writeErrorFile().catch((e) => console.warn("Tabby could not write error file:", e?.message)), 2000);
+    scheduleErrorFile();
   }).catch(() => {});
   return errorLogQueue;
+}
+
+// Every change to the log goes through this one debounced write. Two downloads of tabby_errors.json
+// started together race in Chrome: one is cancelled and the other never finishes, so the file keeps
+// the old version and a temp file is left in Downloads (seen on update, when two cleanups both wrote).
+function scheduleErrorFile(): void {
+  clearTimeout(errorFileTimer);
+  errorFileTimer = setTimeout(() => writeErrorFile().catch((e) => console.warn("Tabby could not write error file:", e?.message)), 2000);
 }
 
 function base64(text: string): string {
@@ -146,10 +153,18 @@ chrome.downloads.onChanged.addListener((delta) => {
   chrome.downloads.erase({ id: delta.id });
 });
 
-// A new version starts a fresh log: fixed errors disappear, unfixed ones get logged again.
+// A new version starts a fresh log: fixed errors disappear, unfixed ones get logged again. Chrome does
+// not fire onInstalled for every way an unpacked folder is updated, so the worker also drops entries
+// from other versions whenever it starts.
+inBackground((chrome.storage.local.get("errorLog") as Promise<{ errorLog?: ErrorEntry[] }>).then(({ errorLog = [] }) => {
+  // Also drop what a stale pre-2.6.3 worker logs when a page asks its version: it does not know the
+  // message, and it reads the new manifest, so the entry carries the new version but is not a bug.
+  const current = errorLog.filter((entry) => entry.version === VERSION && entry.source !== "action:build-version");
+  if (current.length !== errorLog.length) return chrome.storage.local.set({ errorLog: current }).then(scheduleErrorFile);
+}));
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason !== "update") return;
-  inBackground(chrome.storage.local.set({ errorLog: [] }).then(writeErrorFile));
+  inBackground(chrome.storage.local.set({ errorLog: [] }).then(scheduleErrorFile));
 });
 
 self.addEventListener("unhandledrejection", (event) => recordError(event.reason, "unhandled"));
@@ -365,6 +380,7 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       case "restore-window": return restoreSessionWindow(String(message.id), Number(message.index));
       case "log-error": await recordError({ message: message.message, stack: message.stack }, message.source || "page"); return {};
       case "focus-status": return focusStatus();
+      case "build-version": return { version: BUILD_VERSION };
       case "delete-session": {
         const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
         await chrome.storage.local.set({ sessions: sessions.filter((x) => x.id !== message.id) }); return { deleted: 1 };

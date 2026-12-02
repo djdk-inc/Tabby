@@ -21,7 +21,9 @@ export async function build(): Promise<string> {
     splitting: false,
     // Unminified so stacks in tabby_errors.json point at readable code.
     minify: false,
-    naming: "[name].js"
+    naming: "[name].js",
+    // The code knows which version it is, so a page or worker can tell stale code apart (src/self-update.ts).
+    define: { TABBY_BUILD_VERSION: JSON.stringify(version) }
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);

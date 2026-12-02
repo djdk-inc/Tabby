@@ -145,13 +145,14 @@ Chrome can leave a suggested shortcut unassigned if it conflicts with another on
 - Each entry has: message, source, stack, version, count, first seen, last seen.
 - Repeats are counted, not duplicated, and the log holds at most 200 entries.
 - Explained situations (e.g. "Allow Tabby in Incognito…") and tab-strip races Tabby recovers from are not errors.
-- The log starts empty on each update. The file is dropped from Chrome's download list but stays on disk.
+- The log starts empty on each update (entries from other versions are also dropped whenever the worker starts). The file is dropped from Chrome's download list but stays on disk.
 
 ## 14. Install and updates
 
 - **Install / update**: `curl -fsSL https://raw.githubusercontent.com/djdk-inc/tabby/main/install.sh | sh` (macOS, Linux).
   - On the first run, Chrome needs a one-time **Load unpacked** step. The folder path is copied to the clipboard on macOS.
   - Later runs update in place. Tabby notices the new version (at worker start, every minute, and whenever the popup or dashboard opens) and reloads itself.
+  - If Chrome keeps running the old background code after an update and a restart, Tabby notices that too and reloads once. Each build knows its own version: the worker checks itself, and the popup and dashboard check the worker. A worker from before 2.6.3, which cannot report its version, is replaced as soon as the popup or dashboard opens.
   - Sessions and settings are kept, because the install folder never moves.
 - The installer refuses a download that isn't Tabby or is corrupt, and never overwrites a folder holding another extension. An existing install in `~/Downloads/tabby-1.1.1` is updated where it is.
 - Not on the Chrome Web Store. Chrome may warn about developer-mode extensions after a restart.
@@ -177,6 +178,6 @@ Measured by `bun run evals` (see `evals/baseline.json`):
   - every `*.vercel.app` → `vercel.app`
   Workaround: Subdomain mode.
 - **Incognito** behavior cannot be tested automatically (automation cannot turn on *Allow in Incognito*), so it is checked by hand.
-- **Self-reload into a new version** is checked by hand. In tests, Chrome unloads rather than reloads an extension loaded by command-line flag, so automation sees the reload request but not the new version coming up.
+- **Self-reload into a new version** is checked by hand. In tests, Chrome unloads rather than reloads an extension that automation loaded, so the tests see the reload request, and the new code on the next start, but not the live reload.
 - **Audible-tab protection** is only tested headed (`TABBY_HEADED=1`), because headless Chromium has no audio.
 - **No Windows installer**: on Windows, unzip the release by hand.
