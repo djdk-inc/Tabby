@@ -151,3 +151,18 @@ From `bun run evals` (`evals/baseline.json`):
 - Without the Public Suffix List, unlisted shared suffixes become one group: `abc.net.au` → `net.au`, `*.ac.uk`, `example.co.in` → `co.in`, `*.github.io`, `*.vercel.app`. Use Subdomain mode.
 - Audible protection is tested only headed (`TABBY_HEADED=1`).
 - No Windows installer: unzip the release by hand.
+
+## 18. Roadmap
+
+Not built yet.
+
+### Tabby daemon
+
+Tabby helps with tabs using Chrome's built-in Gemini Nano. It runs on your computer; nothing leaves it.
+
+- **Search tabs by meaning.** "The tab about cats playing" finds it, open or saved.
+- **Read tabs for you.** Summarize a tab, a group or a window.
+- **Tidy by age and use.** Suggest closing or saving tabs you haven't used in a while (Chrome records each tab's last use). Group by topic, not only by site.
+- **Needs a capable computer.** Desktop Chrome only, about 22 GB free disk, and a GPU with more than 4 GB of memory or 16 GB of RAM and 4 cores. Chrome downloads the model on first use. Without it, these features stay off.
+- **Asks only when turned on.** Reading page text needs permission to read sites. Tabby asks for it when you turn the daemon on, so a default install keeps today's permissions.
+- **Runs in the background.** Chrome extensions have no always-running process, so the daemon works on tab events and timers.
