@@ -87,6 +87,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
   - No comments.
 - CI runs on `ubuntu-24.04`, pinned because Playwright must support the OS. It also ships Google Chrome stable for `test:chrome`.
 - Nightly CI runs at about 3am Pacific, adding macOS and flake hunting.
+- CI skips changes to Markdown and `docs/` only (owner's call, 2026-12-01): they can't change the extension. `bun run check` still checks README and PRODUCT.md rules locally and on the next code change.
 - CI retries a failed test once. A pass on retry is reported as flaky so it gets fixed.
 
 ## Tests and evals
