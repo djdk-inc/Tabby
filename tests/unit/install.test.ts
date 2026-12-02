@@ -91,3 +91,13 @@ test("it will not overwrite a folder that holds something other than Tabby", asy
   expect(r.code).not.toBe(0);
   expect(JSON.parse(readFileSync(path.join(other, "manifest.json"), "utf8")).name).toBe("Other");
 });
+
+test("a first install still succeeds and explains the setup when the clipboard is unavailable", async () => {
+  const bin = mkdtempSync(path.join(tmpdir(), "tabby-bin-"));
+  writeFileSync(path.join(bin, "pbcopy"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const r = await install({ TABBY_ZIP: await makeZip("1.0.0", { "a.js": "a" }), PATH: `${bin}:${process.env.PATH}` });
+  rmSync(bin, { recursive: true, force: true });
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("Load unpacked");
+  expect(r.out).not.toContain("clipboard");
+});

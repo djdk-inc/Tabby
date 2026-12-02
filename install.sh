@@ -65,8 +65,7 @@ if [ "$first_install" = 1 ]; then
   say "  2. Turn on Developer mode (top right)."
   say "  3. Click Load unpacked and choose: $TABBY_DIR"
   say "  4. Optional: pin Tabby from the puzzle-piece Extensions menu."
-  if command -v pbcopy >/dev/null 2>&1; then
-    printf '%s' "$TABBY_DIR" | pbcopy
+  if command -v pbcopy >/dev/null 2>&1 && printf '%s' "$TABBY_DIR" | pbcopy 2>/dev/null; then
     say ""
     say "The folder path is on your clipboard: in the Load unpacked dialog press Cmd+Shift+G, then Cmd+V."
   fi
