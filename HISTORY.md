@@ -16,6 +16,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - Chrome doesn't fire `onInstalled` for every way an unpacked folder gets updated. Migrations and the error-log reset therefore also run on every worker start.
 - `install.sh` copies every other file first and `manifest.json` last, renamed into place. Tabby reloads when the manifest changes, so it never sees a half-copied folder, and Chrome never reads a half-written manifest.
 - `install.sh` is shell because people installing Tabby have no Bun or Node. It reads the latest tag from the `/releases/latest` redirect, so it needs no API token.
+- `install.sh` copies the folder path to the clipboard only when `pbcopy` works. Under `set -e`, a failing `pbcopy` (over SSH, in a sandbox, with no pasteboard) used to end a first install with exit 1 before it printed the setup steps. Found by running the unit tests inside Claude Code's sandbox.
 - `install.sh` options:
   - `TABBY_DIR`: the folder. Default: an existing `~/Downloads/tabby-1.1.1`, else `~/Tabby`. Keep the same folder, because Chrome ties Tabby's saved data to it.
   - `TABBY_VERSION`: install this version instead of the latest.
@@ -106,3 +107,14 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - Evals run in 4 separate browsers at once. Settings are per profile, so cases in one browser must run one at a time.
 - Property tests print their seed on failure; `TABBY_SEED=<seed>` reproduces it.
 - Chrome's name for arrow keys in shortcuts changed across versions ("Right" vs "Right Arrow"), so tests normalize it.
+
+## Agent environment
+
+`.claude/settings.json`, `scripts/setup.ts`
+
+- Goal: an agent session finishes requested work with no permission prompts. Each setting fixes a failure measured by running the gate inside Claude Code's macOS sandbox (2026-12-02).
+- Chromium and Google Chrome can't launch in the sandbox: it denies their Mach service registration (`bootstrap_check_in … Permission denied`). Every command that starts a browser is in `sandbox.excludedCommands`; `Bash(bun *)` and `Bash(bunx *)` keep them from prompting.
+- `bun install` writes `~/.bun/install/cache`, which the sandbox denies (EPERM), so it is in `sandbox.filesystem.allowWrite`.
+- The e2e harness binds `127.0.0.1` (`tests/e2e/harness.ts`), so `network.allowLocalBinding` is on. Playwright's two download hosts are allowed.
+- `gh` fails certificate checks inside the sandbox (`x509: OSStatus -26276`), so it runs outside.
+- `scripts/setup.ts` installs `bun.lock` and Chromium when missing. It runs on SessionStart and never blocks a session: a failure prints one line.

@@ -1,0 +1,63 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bun *)",
+      "Bash(bunx *)",
+      "Bash(git *)",
+      "Bash(gh pr *)",
+      "Bash(gh run *)",
+      "Bash(gh repo view *)",
+      "Bash(gh release view *)",
+      "Bash(gh api repos/*/actions/*)",
+      "Bash(gh auth status *)"
+    ],
+    "deny": [
+      "Bash(git push origin main *)",
+      "Bash(git push origin HEAD:main *)",
+      "Bash(git push --force origin main *)",
+      "Bash(gh repo delete *)"
+    ]
+  },
+  "sandbox": {
+    "excludedCommands": [
+      "gh *",
+      "bun run test *",
+      "bun run test:e2e *",
+      "bun run evals *",
+      "bunx playwright *",
+      "bun run test:release *",
+      "bun run test:chrome *",
+      "bun run package *"
+    ],
+    "network": {
+      "allowLocalBinding": true,
+      "allowedDomains": [
+        "github.com",
+        "api.github.com",
+        "*.githubusercontent.com",
+        "registry.npmjs.org",
+        "cdn.playwright.dev",
+        "playwright.download.prss.microsoft.com"
+      ]
+    },
+    "filesystem": {
+      "allowWrite": [
+        "~/.bun/install/cache"
+      ]
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun scripts/setup.ts --hook",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

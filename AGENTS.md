@@ -15,13 +15,20 @@ Read the owner's directives first: https://github.com/djdk-inc/development
 - Least privilege. Add a permission only when a feature can't work without it. Prefer an optional permission, asked when the user turns the feature on. List each permission and its use in `PRODUCT.md` §16.
 - Every on/off feature has one flag in `src/flags.ts` (`FLAG_REGISTRY`). Read flags through `FLAGS`; never hard-code a default. After a flag change, run `bun run flags:docs`.
 
+## Environment
+
+A Claude Code session here runs with no permission prompts. That holds when:
+
+- `.claude/settings.json` is committed. It allows the toolchain hosts, local port binding and the bun cache, and denies pushes to `main`. It runs `gh` and every browser command (`bun run test`, `test:e2e`, `test:release`, `test:chrome`, `evals`, `package`, `bunx playwright`) outside the sandbox, covered by allow rules.
+- The SessionStart hook has run `bun scripts/setup.ts`.
+- Reasons: HISTORY.md, "Agent environment".
+
 ## Testing
 
 `bun run test` is the gate. CI runs it on every PR. Done means it passes.
 
 ```sh
-bun install
-bunx playwright install chromium
+bun scripts/setup.ts  # dependencies from bun.lock, Chromium if missing
 bun run test          # check, typecheck, unit, evals, browser suite, in order
 bun run test:release  # the browser suite against the packaged release ZIP
 bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, incognito
