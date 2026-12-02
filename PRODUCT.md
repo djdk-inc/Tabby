@@ -149,6 +149,5 @@ Nothing leaves your computer.
 From `bun run evals` (`evals/baseline.json`):
 
 - Without the Public Suffix List, unlisted shared suffixes become one group: `abc.net.au` → `net.au`, `*.ac.uk`, `example.co.in` → `co.in`, `*.github.io`, `*.vercel.app`. Use Subdomain mode.
-- Incognito and live self-reload are tested by hand. Automated tests see only the reload request and next start's new code.
 - Audible protection is tested only headed (`TABBY_HEADED=1`).
 - No Windows installer: unzip the release by hand.

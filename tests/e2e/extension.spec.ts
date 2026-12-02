@@ -3,7 +3,6 @@ import path from "node:path";
 import fs from "node:fs";
 import { extensionIdOf, extensionPath, launch, launchUpdated, normalizeShortcut, startServers, type Servers } from "./harness";
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 declare const chrome: any;
 let context: BrowserContext, extensionId: string, servers: Servers, origin: string, profilePath: string;
 
