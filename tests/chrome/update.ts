@@ -72,11 +72,23 @@ class Run {
     return card;
   }
 
+  async fireUpdateCheck(): Promise<void> {
+    const target = this.browser.targets().find((t) => t.type() === "service_worker" && t.url().startsWith(`chrome-extension://${this.id}/`));
+    const worker = target ? await within(target.worker(), 3000, "attach worker").catch(() => null) : null;
+    if (worker) {
+      await within(worker.evaluate(() => chrome.alarms.create("inactive-collapse", { when: Date.now() + 50, periodInMinutes: 1 })), 3000, "fire alarm").catch(() => {});
+      return;
+    }
+    const page = await this.browser.newPage();
+    await page.goto("https://example.com/").catch(() => {});
+  }
+
   async waitForCard(version: string): Promise<number> {
     const start = Date.now();
+    await this.fireUpdateCheck();
     while (Date.now() - start < RELOAD_WAIT_MS) {
       if ((await this.card().catch(() => null))?.version === version) return Math.round((Date.now() - start) / 1000);
-      await sleep(2000);
+      await sleep(1000);
     }
     assert.fail(`chrome://extensions still shows ${(await this.card()).version} after ${RELOAD_WAIT_MS / 1000}s; expected ${version} with no reload click`);
   }
@@ -162,6 +174,8 @@ async function main() {
     assert.deepEqual(await run.errorLog(), []);
 
     run.install({ TABBY_VERSION: OLD });
+    const dashboard = await run.browser.newPage();
+    await dashboard.goto(`chrome-extension://${run.id}/dashboard.html`).catch(() => {});
     await run.waitForCard(OLD);
     await run.browser.close();
     note(run.install({ TABBY_ZIP: pkg.zip }));

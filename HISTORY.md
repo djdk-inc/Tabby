@@ -97,6 +97,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - The proxy is bypassed so a CI or corporate proxy can't fail a test.
 - `launchUpdated` clears the cached worker and starts from the fixed state, because what Chrome does after an automation reload differs between Chromium builds.
 - `test:chrome` watches only `chrome://extensions` during the live update, because opening a Tabby page would itself trigger the reload under test.
+- `test:chrome` fires Tabby's update alarm once instead of waiting a minute; the same check runs. It fires it only once because Chrome throttles alarms (about 30s apart), and firing again keeps pushing it back. Switching back to the old release is only setup, so it opens the dashboard, which checks at once.
 - `test:chrome` saves screenshots in `work/chrome`, because Playwright clears `test-results/` when it starts.
 - Eval answers describe correct behavior. Cases Tabby gets wrong today stay in the corpus (marked in `evals/baseline.json`), so the score shows real quality. Every user-reported wrong grouping, missed duplicate or wrongly closed tab becomes a case.
 - In evals, hostnames don't resolve, so tabs keep their URL on an error page. Chrome's http→https upgrade is off, so `http` stays `http`.
