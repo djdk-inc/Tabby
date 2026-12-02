@@ -1,10 +1,3 @@
-// Shared browser-test harness: one way to launch Chromium with the real unpacked extension, and
-// local servers so no test depends on the internet.
-//
-// Real-world hosts the tests use (example.com, iana.org, x.com) resolve to a local HTTPS server
-// through --host-resolver-rules. Its self-signed certificate is generated per test run (nothing
-// secret is committed); Chromium ignores certificate errors. The proxy is bypassed so a CI or
-// corporate proxy cannot fail a test.
 import { chromium, type BrowserContext } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -65,8 +58,6 @@ if (!fs.existsSync(path.join(extensionPath, "manifest.json"))) {
 export async function launch(profilePath: string, servers: Pick<Servers, "httpsPort">, extensionDir = extensionPath): Promise<BrowserContext> {
   const rules = MAPPED_HOSTS.map((host) => `MAP ${host} 127.0.0.1:${servers.httpsPort}`).join(",");
   return chromium.launchPersistentContext(profilePath, {
-    // New headless mode (channel "chromium") loads MV3 extensions without opening windows; TABBY_HEADED=1 to watch.
-    // TABBY_CHROMIUM_PATH points at another Chromium/Chrome for Testing build (branded Chrome cannot load unpacked extensions).
     channel: "chromium",
     executablePath: process.env.TABBY_CHROMIUM_PATH || undefined,
     headless: !headed,
@@ -84,16 +75,10 @@ export async function extensionIdOf(context: BrowserContext): Promise<string> {
   return new URL(worker.url()).host;
 }
 
-// Chrome's display string for arrow keys changed across versions ("Right" vs "Right Arrow").
 export function normalizeShortcut(shortcut = ""): string {
   return shortcut.replace(/ Arrow\b/g, "");
 }
 
-// Starts Chrome on an updated install folder with the new code running. Chrome caches an extension's
-// service worker script in the profile ("Service Worker"), and after a folder update plus a restart it
-// can keep running the cached old code; Tabby then reloads itself (see the stale-worker tests). What
-// happens to an automation-loaded extension after that reload differs between Chromium builds, so tests
-// that are about something else start from the state the fix produces: the cache cleared, new code running.
 export async function launchUpdated(profilePath: string, servers: Pick<Servers, "httpsPort">, folder: string, id: string, version: string): Promise<BrowserContext> {
   fs.rmSync(path.join(profilePath, "Default", "Service Worker"), { recursive: true, force: true });
   const context = await launch(profilePath, servers, folder);

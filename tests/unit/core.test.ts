@@ -79,7 +79,6 @@ test("groups are in order only when alphabetical, contiguous, and before ungroup
 
 test("old default 9-5 weekday schedule moves to on/all-day/every-day; customized ones are kept", () => {
   const old = { focusLimitEnabled: false, focusStart: "09:00", focusEnd: "17:00", focusDays: [1, 2, 3, 4, 5], groupingMode: "subdomain" as const };
-  // An untouched "off" follows the current default, which the focusLimitEnabled flag sets.
   assert.deepEqual(upgradeFocusDefaults(old), { ...old, focusLimitEnabled: DEFAULTS.focusLimitEnabled, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   assert.deepEqual(upgradeFocusDefaults({ ...old, focusLimitEnabled: true }), { ...old, focusLimitEnabled: true, focusStart: "00:00", focusEnd: "00:00", focusDays: [0, 1, 2, 3, 4, 5, 6] });
   const custom = { ...old, focusEnd: "18:00" };
@@ -106,19 +105,17 @@ test("focus limit counts every tab on the domain, including audible, pinned, and
   const held = [yt(1, { audible: true }), yt(2, { pinned: true }), { id: 3, url: "", pendingUrl: "https://m.youtube.com/x" }];
   assert.equal(focusLimitExceeded(yt(4), undefined, [...held, yt(4)], domains), "youtube.com");
   assert.equal(focusLimitExceeded(yt(4), null, held.slice(0, 2), domains), null);
-  // Moving around inside the domain is not a new tab, even when already over the limit.
   assert.equal(focusLimitExceeded(yt(4), "youtube.com", [...held, yt(5)], domains), null);
   assert.equal(focusLimitExceeded({ id: 4, url: "https://example.com" }, null, held, domains), null);
 });
 
-
 test("self-update reloads for a newer folder, or for code that is not the folder's version, never otherwise", () => {
   assert.equal(reloadReason("2.7.0", "2.6.1", "2.6.1"), "folder-updated");
-  assert.equal(reloadReason("2.7.0", "2.7.0", "2.6.1"), "stale-code");  // manifest updated, old worker code kept
-  assert.equal(reloadReason("2.7.0", "2.7.0", undefined), "stale-code"); // worker too old to report its version
+  assert.equal(reloadReason("2.7.0", "2.7.0", "2.6.1"), "stale-code");
+  assert.equal(reloadReason("2.7.0", "2.7.0", undefined), "stale-code");
   assert.equal(reloadReason("2.7.0", "2.7.0", "2.7.0"), null);
-  assert.equal(reloadReason("2.7.0", "2.7.0", null), null);              // unbuilt source
-  assert.equal(reloadReason(undefined, "2.7.0", "2.6.1"), null);         // manifest unreadable: do nothing
+  assert.equal(reloadReason("2.7.0", "2.7.0", null), null);
+  assert.equal(reloadReason(undefined, "2.7.0", "2.6.1"), null);
 });
 
 test("feature flags parse strictly: a typo or a non-boolean fails the build instead of shipping the default", () => {

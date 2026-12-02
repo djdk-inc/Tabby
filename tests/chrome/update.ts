@@ -1,17 +1,3 @@
-// Real Google Chrome, the real install script, the published previous release: the update path users take.
-//   bun run test:chrome                 headless (TABBY_HEADED=1 to watch)
-//
-// The browser suite (tests/e2e) runs Playwright's Chromium and loads Tabby with --load-extension. Two things
-// that matter to users cannot be seen there:
-//   - An extension loaded by flag is unloaded when it calls chrome.runtime.reload(), so the self-update
-//     never comes back up. Here Tabby is installed with Extensions.loadUnpacked, which Chrome treats like
-//     Load unpacked, so the live update and the restart path run exactly as they do for a user.
-//   - Playwright renames every download, which hid two tabby_errors.json writes racing on one file.
-// Steps: install the published release -> load it -> update the folder while Chrome runs (no click, no
-// Tabby page) -> back to the old release, quit, update while closed, relaunch -> error log and its file ->
-// a real click on Allow in Incognito, then save and restore an incognito window.
-// Network: only the download of the published release (TABBY_OLD_VERSION, default 2.6.1). Pages use the
-// local HTTPS server from the browser suite. Chrome: TABBY_CHROME_PATH, else the standard install location.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -26,8 +12,8 @@ const HEADED = process.env.TABBY_HEADED === "1";
 const CHROME = process.env.TABBY_CHROME_PATH || (process.platform === "darwin"
   ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   : "/usr/bin/google-chrome");
-const RELOAD_WAIT_MS = 120_000; // Tabby checks its folder every minute
-const SHOTS = path.join(root, "work", "chrome"); // not test-results/: Playwright clears that when it starts
+const RELOAD_WAIT_MS = 120_000;
+const SHOTS = path.join(root, "work", "chrome");
 
 const t0 = Date.now();
 const note = (msg: string) => console.log(`+${Math.round((Date.now() - t0) / 1000)}s ${msg}`);
@@ -35,10 +21,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function within<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`timeout ${ms}ms: ${label}`)), ms))]);
 }
-// An extension page closes under us when Tabby reloads itself; that is expected, not a failure.
 const closedByReload = (e: unknown) => /detached|Target closed|context was destroyed|Session closed|ERR_ABORTED|timeout/i.test(String(e));
 
-// Finds an element through every shadow root (chrome://extensions is nested web components).
 const DEEP = `function deep(sel, root = document) { const hit = root.querySelector(sel); if (hit) return hit;
   for (const el of root.querySelectorAll("*")) if (el.shadowRoot) { const f = deep(sel, el.shadowRoot); if (f) return f; } return null; }`;
 
@@ -65,7 +49,6 @@ class Run {
     mkdirSync(path.join(this.profile, "Default"), { recursive: true });
     mkdirSync(this.downloads, { recursive: true });
     const prefs = path.join(this.profile, "Default", "Preferences");
-    // tabby_errors.json goes to this run's folder, never the user's Downloads.
     if (!existsSync(prefs)) writeFileSync(prefs, JSON.stringify({ download: { default_directory: this.downloads, prompt_for_download: false, directory_upgrade: true } }));
     const rules = this.hosts.map((h) => `MAP ${h} 127.0.0.1:${this.servers.httpsPort}`).join(",");
     this.browser = await puppeteer.launch({
@@ -89,7 +72,6 @@ class Run {
     return card;
   }
 
-  // Watches only chrome://extensions: opening any Tabby page would itself trigger the reload under test.
   async waitForCard(version: string): Promise<number> {
     const start = Date.now();
     while (Date.now() - start < RELOAD_WAIT_MS) {
@@ -104,7 +86,7 @@ class Run {
       const page = await this.browser.newPage();
       try {
         await page.goto(`chrome-extension://${this.id}/dashboard.html`);
-        await sleep(1500); // the page checks for a stale worker on load and may reload Tabby
+        await sleep(1500);
         return await within(fn(page), 30_000, label);
       } catch (e) {
         if (!closedByReload(e)) throw e;
@@ -115,7 +97,6 @@ class Run {
     throw new Error(`${label}: the page kept closing`);
   }
 
-  // The real toolbar popup (chrome.action.openPopup): its focus text, and which code the worker runs.
   async popup(shot: string): Promise<{ text: string; manifest: string; workerBuild: string | null }> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const anchor = (await this.browser.pages()).find((p) => p.url().startsWith("http")) ?? await this.browser.newPage();
@@ -161,7 +142,6 @@ async function main() {
   const offText = "Focus tab limits are off. Configure them in Settings.";
   note(`Chrome ${CHROME}; updating ${OLD} -> ${NEW}; work folder ${run.work}`);
   try {
-    // Install the published release and load it the way Load unpacked does.
     note(run.install({ TABBY_VERSION: OLD }));
     await run.launch();
     run.id = await run.browser.installExtension(run.folder);
@@ -172,7 +152,6 @@ async function main() {
     assert.equal(oldPopup.manifest, OLD);
     note(`installed ${OLD}: popup "${oldPopup.text}"`);
 
-    // Live update: replace the folder while Chrome runs. No reload click and no Tabby page until it shows.
     note(run.install({ TABBY_ZIP: pkg.zip }));
     const seconds = await run.waitForCard(NEW);
     note(`chrome://extensions shows ${NEW} after ${seconds}s, no click`);
@@ -182,7 +161,6 @@ async function main() {
     if (!FLAG_DEFAULTS.focusLimitEnabled) assert.equal(live.text, offText);
     assert.deepEqual(await run.errorLog(), []);
 
-    // Restart path (where the stale-worker bug lived): old release back, quit, update while closed, relaunch.
     run.install({ TABBY_VERSION: OLD });
     await run.waitForCard(OLD);
     await run.browser.close();
@@ -196,8 +174,7 @@ async function main() {
     if (!FLAG_DEFAULTS.focusLimitEnabled) assert.equal(after.text, offText);
     note(`after restart: ${NEW}, popup "${after.text}"`);
 
-    // Error log, and its file: one finished write showing the new version, nothing stuck in Downloads.
-    await sleep(4000); // the file write is debounced
+    await sleep(4000);
     assert.deepEqual(await run.errorLog(), []);
     const file = path.join(run.downloads, "tabby_errors.json");
     assert.ok(existsSync(file), "tabby_errors.json was not written");
@@ -206,7 +183,6 @@ async function main() {
     assert.deepEqual(stuck, [], "every tabby_errors.json write must finish");
     assert.deepEqual(readdirSync(run.downloads).filter((f) => f.startsWith(".com.google.Chrome")), [], "no Chrome temp files left in Downloads");
 
-    // Incognito: a real click on Allow in Incognito, then save, close and restore an incognito window.
     const details = await run.browser.newPage();
     await details.goto(`chrome://extensions/?id=${run.id}`);
     await sleep(1200);
@@ -218,7 +194,7 @@ async function main() {
     await sleep(1500);
     await details.screenshot({ path: path.join(SHOTS, "4-incognito-allowed.png") });
     await details.close();
-    await sleep(2000); // Chrome reloads the extension when its incognito access changes
+    await sleep(2000);
     const incognito = await run.inTabbyPage("incognito", (p) => p.evaluate(async () => {
       const allowed = await chrome.extension.isAllowedIncognitoAccess();
       const win = await chrome.windows.create({ incognito: true, url: "https://example.com/incognito" });

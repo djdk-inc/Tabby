@@ -1,8 +1,3 @@
-// Eval corpus: what Tabby *should* decide for realistic inputs, written as the user would judge it.
-// Expected values describe correct behavior, not current behavior: cases Tabby gets wrong today
-// stay in the corpus (marked in baseline.json) so the score shows real quality, and fixing one
-// shows up as an improvement. Add a case whenever a user reports a wrong grouping, a duplicate
-// that wasn't removed, or a tab the focus limit got wrong.
 import type { GroupingMode, SavedWindow, TabLike } from "../src/core";
 
 export interface GroupingCase { kind: "grouping"; name: string; url: string; mode: GroupingMode; icons?: boolean; expected: string | null }
@@ -19,7 +14,6 @@ const d = (name: string, a: string, b: string, same: boolean, stripTracking = tr
 const yt = (id: number, extra: Partial<TabLike> = {}): TabLike => ({ id, url: `https://www.youtube.com/watch?v=${id}`, ...extra });
 
 export const cases: EvalCase[] = [
-  // Grouping: which group a tab lands in.
   g("plain domain", "https://example.com/a", "example.com"),
   g("www is dropped", "https://www.example.com/", "example.com"),
   g("uppercase host", "https://WWW.Example.COM/", "example.com"),
@@ -49,7 +43,6 @@ export const cases: EvalCase[] = [
   g("ac.uk is one suffix", "https://www.ox.ac.uk/", "ox.ac.uk"),
   g("co.in is one suffix", "https://www.example.co.in/", "example.co.in"),
 
-  // Dedupe: whether two tabs are the same page.
   d("fragment differs", "https://example.com/a#top", "https://example.com/a#bottom", true),
   d("utm parameters differ", "https://example.com/a?utm_source=x", "https://example.com/a", true),
   d("fbclid and gclid", "https://example.com/a?fbclid=1&gclid=2", "https://example.com/a", true),
@@ -64,7 +57,6 @@ export const cases: EvalCase[] = [
   d("different subdomains", "https://a.example.com/", "https://b.example.com/", false),
   d("a timestamped link is kept apart (it points somewhere specific)", "https://www.youtube.com/watch?v=abc&t=30s", "https://www.youtube.com/watch?v=abc", false),
 
-  // Focus limit: does this tab get closed? (limit 3)
   { kind: "focus", name: "fourth new tab closes", tab: yt(4), prior: undefined, others: [yt(1), yt(2), yt(3)], domains: ["youtube.com"], expected: "youtube.com" },
   { kind: "focus", name: "third new tab stays", tab: yt(3), prior: undefined, others: [yt(1), yt(2)], domains: ["youtube.com"], expected: null },
   { kind: "focus", name: "browsing within the domain is never limited", tab: yt(4), prior: "youtube.com", others: [yt(1), yt(2), yt(3)], domains: ["youtube.com"], expected: null },
@@ -77,7 +69,6 @@ export const cases: EvalCase[] = [
   { kind: "focus", name: "domains typed with www and a path still match", tab: yt(4), prior: null, others: [yt(1), yt(2), yt(3)], domains: ["https://www.YouTube.com/feed"], expected: "youtube.com" },
   { kind: "focus", name: "a tab moving between two limited domains is entering the new one", tab: yt(4), prior: "x.com", others: [yt(1), yt(2), yt(3)], domains: ["youtube.com", "x.com"], expected: "youtube.com" },
 
-  // Focus schedule (Mon 26 Oct 2026 is a Monday).
   { kind: "schedule", name: "inside weekday hours", at: [2026, 9, 26, 10, 0], start: "09:00", end: "17:00", days: [1, 2, 3, 4, 5], expected: true },
   { kind: "schedule", name: "start minute is included", at: [2026, 9, 26, 9, 0], start: "09:00", end: "17:00", days: [1], expected: true },
   { kind: "schedule", name: "end minute is excluded", at: [2026, 9, 26, 17, 0], start: "09:00", end: "17:00", days: [1], expected: false },
@@ -89,7 +80,6 @@ export const cases: EvalCase[] = [
   { kind: "schedule", name: "no days selected is never active", at: [2026, 9, 26, 10, 0], start: "00:00", end: "00:00", days: [], expected: false },
   { kind: "schedule", name: "a malformed time is never active", at: [2026, 9, 26, 10, 0], start: "9am", end: "17:00", days: [1], expected: false },
 
-  // Saved URLs list.
   { kind: "saved", name: "Regular never shows a URL saved from incognito", filter: "regular", windows: [{ incognito: true, tabs: [{ url: "https://a.com/" }] }, { tabs: [{ url: "https://a.com/#x" }, { url: "https://b.com/" }] }], expected: ["https://b.com/"] },
   { kind: "saved", name: "All lists each page once", filter: "all", windows: [{ tabs: [{ url: "https://a.com/?utm_source=z" }, { url: "https://a.com/" }, { url: "chrome://newtab" }] }], expected: ["https://a.com/"] },
   { kind: "saved", name: "Incognito shows anything saved from an incognito window", filter: "incognito", windows: [{ incognito: true, tabs: [{ url: "https://b.com/" }] }, { tabs: [{ url: "https://b.com/" }, { url: "https://c.com/" }] }], expected: ["https://b.com/"] }
