@@ -1,29 +1,10 @@
-# Tabby
+<p align="center"><img src="docs/logo.png" alt="Tabby, a tabby cat peeking out of a browser tab" width="160"></p>
 
-Tabby is a local-first Manifest V3 Chrome extension that consolidates the requested tab-organizing, window-merging, and session-saving workflows.
+<h1 align="center">Tabby</h1>
 
-## Features
+<p align="center">A calm, local-first Chrome extension: it groups your tabs by site, limits distracting sites during focus hours, and saves and restores whole sessions.</p>
 
-- Organizes existing and newly navigated web tabs into native Chrome groups by domain or full subdomain.
-- Orders native groups alphabetically and gives them stable Chrome colors.
-- Uses compact symbols for recognized sites (for example `𝕏` instead of `x.com`) and falls back to the domain name.
-- Runs merge windows, URL deduplication, grouping/sorting, and inactive-group collapse together through **Organize**.
-- Collapses groups after a configurable inactive period and reopens the active group.
-- Collapses the group you leave immediately and expands the group you enter (default on).
-- Steps to the next or previous tab with a shortcut, including tabs inside collapsed groups (Chrome's `Ctrl+Tab` skips those), wrapping at the ends.
-- Removes duplicate URLs, optionally ignoring fragments and common tracking parameters.
-- Never automatically closes or regroups a pinned or currently audible tab when protection is enabled.
-- Saves and restores multi-window sessions, including pinned, muted, and incognito state; each window reopens in the mode it was saved in.
-- **Saved** lists every URL from all sessions once (tracking parameters and fragments ignored), alphabetically, filterable by All, Incognito (saved from any incognito window), or Regular (never saved from one).
-- Shows sessions as compact rows that expand into windows and their URLs; any single window can be reopened on its own.
-- Exports sessions (Sessions tab) and saved URLs (Saved tab, current filter) as CSV.
-- Consolidates windows like with like: regular windows merge into the current window and incognito windows merge into one incognito window (Chrome cannot move tabs between the two). Pinned tabs stay pinned.
-- Coalesces same-domain groups from merged windows into one native group.
-- Limits configured domains to 3 tabs across all normal Chrome windows during configurable local-time focus hours and weekdays: a fourth tab on the domain closes as soon as it opens. Every tab counts, pinned and audible ones included; browsing inside a tab already on the domain is never limited.
-- Stores all settings and sessions locally in `chrome.storage.local`.
-- Keeps a local log of unexpected errors and saves it to your downloads folder as `tabby_errors.json` (repeats are counted, not duplicated; the log resets on each update). Nothing is sent anywhere; the `downloads` permission exists only for this file.
-
-## Install in Chrome
+## Install
 
 macOS or Linux, in Terminal:
 
@@ -36,48 +17,52 @@ Then, once:
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and choose the folder the installer printed (`~/Tabby` by default; on macOS the path is already on your clipboard, so press `⌘⇧G` then `⌘V` in the dialog).
-4. Optional: pin **Tabby** from Chrome's Extensions menu.
+4. Optional: pin Tabby from Chrome's puzzle-piece Extensions menu.
 
-**Updating** is the same command. It replaces the folder's contents, and Tabby reloads itself into the new version, keeping your sessions and settings. Keep using the same folder, because Chrome ties Tabby's saved data to it. An existing install in `~/Downloads/tabby-1.1.1` is updated where it is.
+**Updating** is the same command. Tabby reloads itself into the new version within a minute, or as soon as you open its popup, and keeps all your sessions and settings. Keep using the same folder, because Chrome ties Tabby's saved data to it.
 
-On Windows, download `tabby-X.Y.Z.zip` from the [latest release](https://github.com/djdk-inc/tabby/releases/latest), unzip it, and load that folder. Chrome may show a warning for developer-mode extensions after a restart; this build is not on the Chrome Web Store.
+To restore incognito windows, turn on **Allow in Incognito** on Tabby's details page in `chrome://extensions`. On Windows, download `tabby-X.Y.Z.zip` from the [latest release](https://github.com/djdk-inc/tabby/releases/latest), unzip it, and load that folder.
 
-Keyboard shortcuts on macOS:
+## What it does
 
-- `Command+Shift+X`: run the complete **Organize** workflow
-- `Command+Shift+S`: save the current session (the Tabby icon shows a ✓)
-- `Control+Shift+→` / `Control+Shift+←`: next / previous tab, including collapsed groups
+- **Organize** (popup button or `⌘⇧X`): merges your windows, removes duplicate tabs, groups and sorts tabs by site, and collapses groups you haven't used in a while.
+- **Groups tabs automatically** into native Chrome groups by site, alphabetically, with compact symbols for familiar sites (𝕏, ▶, 👽…).
+- **Collapses the group you leave** and expands the one you enter. `⌃⇧→` / `⌃⇧←` steps through every tab, including tabs inside collapsed groups.
+- **Focus tab limits**: during focus hours (all day by default), at most 3 tabs each on YouTube, Reddit, X, Instagram and TikTok. A fourth tab closes as soon as it opens. You choose the hours, days and sites.
+- **Sessions** (`⌘⇧S`): save every window and restore all of them or a single window, each in its original regular or incognito mode. The **Saved** tab lists every URL you've saved, once each, and both lists export to CSV.
+- **Never closes** pinned tabs or tabs playing audio. Everything stays on your computer.
 
-Keyboard shortcuts on Windows/Linux:
+The complete feature list, with every default and rule, is in [PRODUCT.md](PRODUCT.md).
 
-- `Ctrl+Shift+X`: run the complete **Organize** workflow
-- `Ctrl+Shift+S`: save the current session
-- `Alt+Shift+Right` / `Alt+Shift+Left`: next / previous tab, including collapsed groups
+## Keyboard shortcuts
 
-Chrome can leave a suggested shortcut unassigned when it conflicts with the browser or another extension. Verify or change the active binding at `chrome://extensions/shortcuts`.
+| Action | macOS | Windows / Linux |
+|---|---|---|
+| Organize | `⌘⇧X` | `Ctrl+Shift+X` |
+| Save session | `⌘⇧S` | `Ctrl+Shift+S` |
+| Next / previous tab | `⌃⇧→` / `⌃⇧←` | `Alt+Shift+→` / `Alt+Shift+←` |
 
-## Use
+If Chrome leaves one unassigned because of a conflict, set it at `chrome://extensions/shortcuts`.
 
-The toolbar popup has three buttons: **Organize** (merge windows, remove duplicates, group and sort, collapse inactive groups), **Sessions** (save, browse, and restore sessions), and **Settings**.
+## Develop
 
-Focus tab limits are on by default, all day, every day, for the domains listed in Settings (YouTube, Reddit, X, Instagram, TikTok). Updating from an earlier version moves a schedule still at the old default (9–5 weekdays) to all day, every day, and turns limits on; a schedule you changed is kept. In Settings, choose local start and end times, active weekdays, and one limited domain per line. Equal start and end times mean all day on the selected days; overnight ranges continue into the next morning. Subdomains count under the configured parent domain. Limits apply only to a tab entering the domain while the schedule is active (a new tab, or an existing tab navigating there from elsewhere), so enabling a schedule never closes tabs already open.
-
-Automatic grouping only handles `http://` and `https://` tabs. Chrome internal pages, extension pages, and protected pinned/audible tabs are deliberately left alone. Domain mode uses a compact built-in public-suffix heuristic; choose **Subdomain** when exact host boundaries matter.
-
-## Test
-
-Tabby is TypeScript, built and tested with [Bun](https://bun.sh). `bun run build` writes the loadable extension to `dist/`.
+TypeScript throughout, built and tested with [Bun](https://bun.sh).
 
 ```sh
 bun install
 bunx playwright install chromium
-bun run test        # repo rules, strict typecheck, unit + property tests, evals, browser tests
-bun run evals       # score grouping, duplicate, focus and schedule decisions; fails on regressions
-bun run test:release  # package the release ZIP, unzip it, run the browser suite against it
+bun run test          # everything below, in order
 ```
 
-The browser suite (`bun run test:e2e`) builds `dist/` and launches an isolated Chromium profile with the real unpacked extension. It does not mock `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, or `chrome.storage`, and it needs no network: the real hosts it uses resolve to a local HTTPS server. It runs in Chromium's new headless mode (`channel: "chromium"`), which loads MV3 extensions without opening windows. Set `TABBY_HEADED=1` to watch it (this also runs the audible-tab test, because headless Chromium has no audio output), and `TABBY_CHROMIUM_PATH` to use a specific Chromium or Chrome for Testing binary. CI runs `bun run test` on every pull request, and nightly on Linux and macOS with the browser suite repeated 3× to catch flaky tests.
+| Command | What it checks |
+|---|---|
+| `bun run check` | Repo rules: TypeScript only, the version lives only in `package.json` |
+| `bun run typecheck` | Strict TypeScript over the extension, tests, evals and scripts |
+| `bun run test:unit` | Unit tests, seeded property tests over thousands of random inputs, and the installer run against local ZIPs |
+| `bun run evals` | Scores Tabby's grouping, duplicate, focus and schedule decisions on a realistic corpus; fails on any regression against `evals/baseline.json` |
+| `bun run test:e2e` | Builds `dist/` and runs the real extension in headless Chromium with real `chrome.*` APIs and no network |
+| `bun run test:release` | Packages the release ZIP, unzips it, and runs the browser suite against exactly what ships |
 
-Restoring incognito windows requires **Allow in Incognito** on Tabby's details page at `chrome://extensions`.
+`bun run build` writes the loadable extension to `dist/`. Set `TABBY_HEADED=1` to watch the browser tests (this also runs the audible-tab test), and `TABBY_CHROMIUM_PATH` to use a specific Chromium or Chrome for Testing binary. CI runs the whole gate on every pull request, and nightly on Linux and macOS with three repeats to catch flaky tests.
 
-Development, testing, and release conventions are in `AGENTS.md`.
+Project conventions for people and agents are in [AGENTS.md](AGENTS.md).
