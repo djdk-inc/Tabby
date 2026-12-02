@@ -63,7 +63,8 @@ Tabby is TypeScript, built and tested with [Bun](https://bun.sh). `bun run build
 ```sh
 bun install
 bunx playwright install chromium
-bun run test        # repo rules, strict typecheck, unit + property tests, browser tests
+bun run test        # repo rules, strict typecheck, unit + property tests, evals, browser tests
+bun run evals       # score grouping, duplicate, focus and schedule decisions; fails on regressions
 ```
 
 The browser suite (`bun run test:e2e`) builds `dist/` and launches an isolated Chromium profile with the real unpacked extension. It does not mock `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, or `chrome.storage`, and it needs no network: the real hosts it uses resolve to a local HTTPS server. It runs in Chromium's new headless mode (`channel: "chromium"`), which loads MV3 extensions without opening windows. Set `TABBY_HEADED=1` to watch it (this also runs the audible-tab test, because headless Chromium has no audio output), and `TABBY_CHROMIUM_PATH` to use a specific Chromium or Chrome for Testing binary. CI runs `bun run test` on every pull request, and nightly on Linux and macOS with the browser suite repeated 3× to catch flaky tests.

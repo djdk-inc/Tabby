@@ -7,8 +7,9 @@
     "typecheck": "tsc -p . && tsc -p tests/e2e",
     "check": "bun scripts/check.ts",
     "test:unit": "bun test ./tests/unit",
+    "evals": "bun evals/run.ts",
     "test:e2e": "bun run build && playwright test",
-    "test": "bun run check && bun run typecheck && bun run test:unit && bun run test:e2e"
+    "test": "bun run check && bun run typecheck && bun run test:unit && bun run evals && bun run test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",
