@@ -89,11 +89,8 @@ async function unlessStripChanged<T>(step: () => Promise<T>): Promise<T | null> 
     throw error;
   }
 }
-const ERROR_FILE = "tabby_errors.json";
 const VERSION = chrome.runtime.getManifest().version;
 let errorLogQueue = Promise.resolve();
-let errorFileTimer: ReturnType<typeof setTimeout> | undefined;
-const erasingDownloads = new Set<number>();
 
 function recordError(error: unknown, source: string): Promise<void> {
   if (error instanceof UserFacingError) return Promise.resolve();
@@ -103,46 +100,17 @@ function recordError(error: unknown, source: string): Promise<void> {
   errorLogQueue = errorLogQueue.then(async () => {
     const { errorLog = [] } = await chrome.storage.local.get("errorLog") as { errorLog?: ErrorEntry[] };
     await chrome.storage.local.set({ errorLog: addToErrorLog(errorLog, entry, new Date().toISOString()) });
-    scheduleErrorFile();
   }).catch(() => {});
   return errorLogQueue;
 }
 
-function scheduleErrorFile(): void {
-  clearTimeout(errorFileTimer);
-  errorFileTimer = setTimeout(() => writeErrorFile().catch((e) => console.warn("Tabby could not write error file:", e?.message)), 2000);
-}
-
-function base64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
-async function writeErrorFile(): Promise<number> {
-  const { errorLog = [] } = await chrome.storage.local.get("errorLog") as { errorLog?: ErrorEntry[] };
-  const body = JSON.stringify({ extension: "Tabby", version: VERSION, updatedAt: new Date().toISOString(), errors: errorLog }, null, 2);
-  const id = await chrome.downloads.download({
-    url: `data:application/json;base64,${base64(body)}`, filename: ERROR_FILE, conflictAction: "overwrite", saveAs: false
-  });
-  erasingDownloads.add(id);
-  return id;
-}
-
-chrome.downloads.onChanged.addListener((delta) => {
-  if (!erasingDownloads.has(delta.id) || delta.state?.current !== "complete") return;
-  erasingDownloads.delete(delta.id);
-  chrome.downloads.erase({ id: delta.id });
-});
-
 inBackground((chrome.storage.local.get("errorLog") as Promise<{ errorLog?: ErrorEntry[] }>).then(({ errorLog = [] }) => {
   const current = errorLog.filter((entry) => entry.version === VERSION && entry.source !== "action:build-version");
-  if (current.length !== errorLog.length) return chrome.storage.local.set({ errorLog: current }).then(scheduleErrorFile);
+  if (current.length !== errorLog.length) return chrome.storage.local.set({ errorLog: current });
 }));
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason !== "update") return;
-  inBackground(chrome.storage.local.set({ errorLog: [] }).then(scheduleErrorFile));
+  inBackground(chrome.storage.local.set({ errorLog: [] }));
 });
 
 self.addEventListener("unhandledrejection", (event) => recordError(event.reason, "unhandled"));

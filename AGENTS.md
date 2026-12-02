@@ -41,7 +41,7 @@ bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, 
 
 ## Known errors
 
-- Tabby logs unexpected failures to `~/Downloads/tabby_errors.json` (format: `PRODUCT.md` §13).
+- Tabby logs unexpected failures in its storage. **Settings → Save error log** saves them as `tabby_errors.json` (format: `PRODUCT.md` §13).
 - A `UserFacingError` (`src/errors.ts`) or a recovered tab-strip race is not an error.
 - "Fix the known errors" is done when every entry has a passing reproducing test, the fix is released, and that release is installed in the user's Tabby folder. A non-bug entry becomes a `UserFacingError` or a recovered race.
 
@@ -54,4 +54,4 @@ bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, 
 - `bun run test:release` must pass before publishing.
 - After the release PR merges, publish a GitHub release on the tag with both ZIPs and a few lines on what changed. Never replace a published ZIP.
 - The owner's Tabby lives in `~/Downloads/tabby-1.1.1`. Never rename it: that changes the extension ID and drops stored data.
-- An install is confirmed when `~/Downloads/tabby_errors.json` shows the new `version`.
+- An install is confirmed when `chrome://extensions` (or a saved error log) shows the new version.

@@ -12,8 +12,7 @@
     "tabs",
     "tabGroups",
     "storage",
-    "alarms",
-    "downloads"
+    "alarms"
   ],
   "background": {
     "service_worker": "service-worker.js",
