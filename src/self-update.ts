@@ -39,7 +39,7 @@ export async function reloadIfWorkerStale(): Promise<void> {
     const running = chrome.runtime.getManifest().version;
     if (reloadReason(onDisk, running, BUILD_VERSION) === "folder-updated") { await reloadOnce("folder-updated", onDisk!); return; }
     const answer = await chrome.runtime.sendMessage({ type: "build-version" }).catch(() => null) as { ok?: boolean; version?: string } | null;
-    if (!answer) return;
+    if (!answer) { if (onDisk) await reloadOnce("stale-code", onDisk); return; }
     const reason = reloadReason(onDisk, running, answer.ok ? answer.version ?? null : undefined);
     if (reason && onDisk) await reloadOnce(reason, onDisk);
   } catch {}

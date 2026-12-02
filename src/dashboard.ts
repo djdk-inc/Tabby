@@ -83,11 +83,20 @@ function sessionHtml(x: Session): string {
   const meta = [plural(x.windows.length, "window"), plural(tabCount, "tab"), x.name.includes(date) ? "" : date].filter(Boolean).join(" · ");
   return `<details class="card session" data-key="${esc(x.id)}"><summary><span class="caret"></span><strong>${esc(x.name)}</strong><span class="muted">${meta}</span><span class="spacer"></span><button class="small" data-restore="${esc(x.id)}">Restore</button><button class="small danger" data-del-session="${esc(x.id)}">Remove</button></summary>${x.windows.map((w, i) => windowHtml(x.id, w, i)).join("")}</details>`;
 }
-function downloadCsv(text: string, name: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" })); const link = document.createElement("a");
-  link.href = url; link.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`; link.click();
+function downloadFile(text: string, filename: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type })); const link = document.createElement("a");
+  link.href = url; link.download = filename; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function downloadCsv(text: string, name: string): void {
+  downloadFile(text, `${name}-${new Date().toISOString().slice(0, 10)}.csv`, "text/csv");
+}
+$("#saveErrorLog").onclick = async () => {
+  const { errorLog = [] } = await chrome.storage.local.get("errorLog") as { errorLog?: unknown[] };
+  const version = chrome.runtime.getManifest().version;
+  downloadFile(JSON.stringify({ extension: "Tabby", version, savedAt: new Date().toISOString(), errors: errorLog }, null, 2), "tabby_errors.json", "application/json");
+  $("#errorLogStatus").textContent = `Saved tabby_errors.json: ${errorLog.length} error${errorLog.length === 1 ? "" : "s"}.`;
+};
 async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
   const data = await chrome.storage.local.get("settings") as { settings?: Partial<Settings> };
   await chrome.storage.local.set({ settings: { ...(data.settings || {}), [key]: value } });

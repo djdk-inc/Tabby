@@ -12,6 +12,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - `chrome.runtime.reload()` fixes both. The build writes its version into the code (`TABBY_BUILD_VERSION`), so code can tell which version it is without trusting the manifest.
 - A stale-code reload is tried once per version. If Chrome still serves old code after that, reloading again would loop and close the popup each time.
 - Workers before 2.6.3 don't know the `build-version` message and answer `{ ok: false }`. Pages treat that answer as stale.
+- A worker that doesn't answer at all is also treated as stale (2.9.0). An old cached worker can crash on start when the new manifest drops a permission it uses: 2.8.0's worker used `chrome.downloads`, which 2.9.0 removed. Without this, the popup waited forever after an update plus a restart. Found by `test:chrome`.
 - Chrome doesn't fire `onInstalled` for every way an unpacked folder gets updated. Migrations and the error-log reset therefore also run on every worker start.
 - `install.sh` copies every other file first and `manifest.json` last, renamed into place. Tabby reloads when the manifest changes, so it never sees a half-copied folder, and Chrome never reads a half-written manifest.
 - `install.sh` is shell because people installing Tabby have no Bun or Node. It reads the latest tag from the `/releases/latest` redirect, so it needs no API token.
@@ -25,8 +26,8 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 
 `src/service-worker.ts`, `src/errors.ts`
 
-- Errors are mirrored to `~/Downloads/tabby_errors.json` so known errors can be fixed later. The file is kept, but its entry is erased from Chrome's download list.
-- All writes go through one debounced writer (2.6.3). Two downloads of the file started at once race in Chrome: one is cancelled and the other never finishes. The file then keeps the old version and a temp file stays in Downloads. Real Chrome showed this on update. Playwright renames downloads, so its suite can't see it.
+- The log lives in storage. **Save error log** downloads it from the dashboard, a click Chrome allows without the `downloads` permission.
+- Until 2.9.0, every change was also copied to `~/Downloads/tabby_errors.json` with the `downloads` permission. That cost every user a "Manage your downloads" warning and raced in Chrome. Two writes started at once: one was cancelled and the other never finished (fixed in 2.6.3 with one writer). Even one writer was cancelled when Tabby reloaded itself mid-write (found by `test:chrome` in CI after 2.8.0). Users got nothing from the file, so 2.9.0 dropped it.
 - Each new version starts a fresh log: fixed errors disappear and unfixed ones come back.
 - Entries a pre-2.6.3 worker logs when a page asks its version are dropped. They carry the new version but aren't bugs.
 - `UserFacingError` marks normal situations explained to the user, such as a missing permission. They are shown, not logged.

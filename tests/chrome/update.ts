@@ -178,6 +178,7 @@ async function main() {
     await dashboard.goto(`chrome-extension://${run.id}/dashboard.html`).catch(() => {});
     await run.waitForCard(OLD);
     await run.browser.close();
+    rmSync(run.downloads, { recursive: true, force: true });
     note(run.install({ TABBY_ZIP: pkg.zip }));
     await run.launch();
     await sleep(3000);
@@ -188,14 +189,18 @@ async function main() {
     if (!FLAG_DEFAULTS.focusLimitEnabled) assert.equal(after.text, offText);
     note(`after restart: ${NEW}, popup "${after.text}"`);
 
-    await sleep(4000);
     assert.deepEqual(await run.errorLog(), []);
+    assert.deepEqual(readdirSync(run.downloads), [], "Tabby writes nothing to Downloads on its own");
+    await run.inTabbyPage("save error log", async (p) => {
+      await p.click('[data-tab="settings"]');
+      await p.click("#saveErrorLog");
+      await p.waitForFunction(() => (document.querySelector("#errorLogStatus")?.textContent ?? "").includes("tabby_errors.json"), { timeout: 5000 });
+    });
     const file = path.join(run.downloads, "tabby_errors.json");
-    assert.ok(existsSync(file), "tabby_errors.json was not written");
-    assert.equal(JSON.parse(readFileSync(file, "utf8")).version, NEW, "tabby_errors.json must show the new version after an update");
-    const stuck = await run.inTabbyPage("downloads", (p) => p.evaluate(() => chrome.downloads.search({}).then((ds) => ds.map((d) => `${d.state} ${d.error ?? ""}`.trim()))));
-    assert.deepEqual(stuck, [], "every tabby_errors.json write must finish");
-    assert.deepEqual(readdirSync(run.downloads).filter((f) => f.startsWith(".com.google.Chrome")), [], "no Chrome temp files left in Downloads");
+    for (let i = 0; i < 20 && !existsSync(file); i++) await sleep(250);
+    assert.ok(existsSync(file), "Save error log did not save tabby_errors.json");
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual([saved.version, saved.errors], [NEW, []], "the saved log must show the new version and no errors");
 
     const details = await run.browser.newPage();
     await details.goto(`chrome://extensions/?id=${run.id}`);

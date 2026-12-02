@@ -96,12 +96,12 @@ Chrome may leave a conflicting shortcut unassigned; set it at `chrome://extensio
 
 ## 13. Error log
 
-- Unexpected failures (service worker, background listeners, actions, popup, dashboard) are logged to `~/Downloads/tabby_errors.json`.
+- Unexpected failures (service worker, background listeners, actions, popup, dashboard) are logged in Tabby's storage.
+- **Settings → Save error log** saves them as `tabby_errors.json`: version, time saved, and the entries.
 - Fields: message, source, stack, version, count, first seen, last seen.
 - Repeats raise the count. At most 200 entries.
 - Not logged: explained situations (e.g. "Allow Tabby in Incognito…") and recovered tab-strip races.
 - Each update empties the log. Each worker start drops other versions' entries.
-- The file is hidden from Chrome's download list but stays on disk.
 
 ## 14. Install and updates
 
@@ -142,7 +142,6 @@ Nothing leaves your computer.
 - `tabs`, `tabGroups`: organize
 - `storage`: settings, sessions and error log
 - `alarms`: per-minute collapse and update check
-- `downloads`: `tabby_errors.json` only
 
 ## 17. Known gaps
 
