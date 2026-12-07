@@ -126,3 +126,9 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - The e2e harness binds `127.0.0.1` (`tests/e2e/harness.ts`), so `network.allowLocalBinding` is on. Playwright's two download hosts are allowed.
 - `gh` fails certificate checks inside the sandbox (`x509: OSStatus -26276`), so it runs outside.
 - `scripts/setup.ts` installs `bun.lock` and Chromium when missing. It runs on SessionStart and never blocks a session: a failure prints one line.
+
+## HISTORY.md merges by union (2026-12-07)
+
+`.gitattributes`
+
+- Every change appends a section here, so whenever one in-flight branch landed, the next conflicted in this file and `land` ejected it; force push is denied, so the fix was a rebase under a new branch name. `HISTORY.md merge=union` keeps both sides' lines (development directive 25); two sections appended at once may lose the blank line between them.
