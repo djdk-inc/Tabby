@@ -51,11 +51,10 @@ export async function startServers(): Promise<Servers> {
   };
 }
 
-if (!fs.existsSync(path.join(extensionPath, "manifest.json"))) {
-  throw new Error(`No built extension at ${extensionPath}. Run \`bun run build\` first (bun run test:e2e does this).`);
-}
-
 export async function launch(profilePath: string, servers: Pick<Servers, "httpsPort">, extensionDir = extensionPath): Promise<BrowserContext> {
+  if (!fs.existsSync(path.join(extensionDir, "manifest.json"))) {
+    throw new Error(`No built extension at ${extensionDir}. Run \`bun run build\` first (bun run test:e2e does this).`);
+  }
   const rules = MAPPED_HOSTS.map((host) => `MAP ${host} 127.0.0.1:${servers.httpsPort}`).join(",");
   return chromium.launchPersistentContext(profilePath, {
     channel: "chromium",
