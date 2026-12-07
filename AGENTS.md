@@ -26,12 +26,13 @@ A Claude Code session here runs with no permission prompts. That holds when:
 ## Gate
 
 - There is no CI. The pre-push hook is the gate.
-- `git push` runs `.githooks/pre-push` → `bun scripts/gate.ts --base <remote sha>`, in parallel: `bun install --frozen-lockfile` first, then check ‖ three typechecks ‖ unit (`bun test --parallel`, every core) ‖ evals (one browser per core) ‖ browser suite (Playwright, every core) ‖ release ZIP suite ‖ real Chrome. Each step logs to `work/gate/<step>.log`.
+- `git push` runs `.githooks/pre-push` (the shared wrapper) → `.githooks/gate` → `bun scripts/gate.ts --base <remote sha>`, in parallel: `bun install --frozen-lockfile` first, then check ‖ three typechecks ‖ unit (`bun test --parallel`, every core) ‖ evals (one browser per core) ‖ browser suite (Playwright, every core) ‖ release ZIP suite ‖ real Chrome. Each step logs to `work/gate/<step>.log`.
 - It runs what the diff touches: docs only run nothing; one test file runs that file; anything else runs everything. It prints `selection: none|partial|full`.
 - Browsers can't start inside the Claude Code sandbox. There, browser steps pass only if `bun run test` (full gate, run outside the sandbox) passed on the same clean tree; otherwise the push is refused with that instruction.
 - Never skip it: `--no-verify`, `LEFTHOOK=0`, `core.hooksPath` overrides and direct or force pushes to `main` are denied in `.claude/settings.json`. A SessionStart hook sets `core.hooksPath=.githooks`.
 - `main` moves only through `land <branch...>`: it rebases the branches onto `origin/main`, runs this hook on the combined tree, and fast-forwards `main` only when green.
 - A pushed, green branch is ready to land.
+- A push of only deletes, notes or tags skips the gate. A green push of a clean HEAD writes the gate record `<git common dir>/land/gate/<sha>` that `land --auto` reads.
 
 ## Testing
 

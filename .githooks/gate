@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The repo's gate, called by the shared pre-push wrapper with git's push lines on stdin. The first pushed branch's
+# remote sha is the diff base; a new branch (all-zeros remote sha) diffs against origin's default branch.
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+base=
+while read -r _ local_sha remote_ref remote_sha; do
+  [ -n "${local_sha:-}" ] && [ "$local_sha" != "$zero" ] || continue
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  [ -n "$base" ] || base=$remote_sha
+done
+if [ -z "$base" ] || [ "$base" = "$zero" ]; then
+  exec "$(dirname "$0")/check" --changed
+fi
+exec "$(dirname "$0")/check" --base "$base"
