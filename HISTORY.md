@@ -88,6 +88,8 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
   - No comments.
 - No CI since 2026-12-06 (development directive 25): one environment, and every tool runs on the Mac, so the pre-push hook (`scripts/gate.ts`) is the merge gate. `ci.yml` is a manual `workflow_dispatch` mirror. The Linux/macOS nightly matrix went with it; the gate runs on macOS only.
 - The gate runs every step at once. Each browser step builds into its own folder under `work/gate/` and Playwright writes to its own output folder (`TABBY_PW_OUT`), so parallel suites never share `dist/`, `release/` or `test-results/`.
+- The gate runs at most 8 browsers at once: evals 4, Playwright 3 workers per suite (3 spec files, so more workers sit idle), real Chrome 1. A browser step waits until its browsers fit. One browser per core (about 30 Chromiums on the 10-core Mac) failed evals' fixed waits every run.
+  - Measured 2026-12-07, full gate, each run after 3 minutes of 1-minute load under 20. Every setting with evals at 6 or 10 browsers was red. Evals 4 / workers 3: at most 11 browsers (no cap) green 3/3 in 92–149s, peak load 55–103; 8 green 3/3 in 90–99s, peak load 40–50; 7 green 3/3 in 91–123s; 5 took 148s. 8 is the fastest and steadiest.
 - The gate skips Markdown and `docs/` changes (owner's call, 2026-12-01): they can't change the extension. `bun run check` still checks README and PRODUCT.md rules on the next code change.
 - Chromium can't start inside the Claude Code sandbox, where agents push. A full `bun run test` outside the sandbox on a clean tree records its passing browser steps under `.git/tabby-gate/<tree>.json`; the sandboxed hook accepts those steps for that exact tree and refuses the push otherwise.
 

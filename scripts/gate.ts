@@ -3,7 +3,7 @@ import { availableParallelism } from "node:os";
 import path from "node:path";
 
 export type Selection = "none" | "partial" | "full";
-export type Step = { name: string; cmds: string[][]; env?: Record<string, string>; browser?: { scope: string[] } };
+export type Step = { name: string; cmds: string[][]; env?: Record<string, string>; browser?: { scope: string[]; count: number } };
 export type Plan = { changed: string[] | null; selection: Selection; first: Step[]; steps: Step[] };
 type Result = { name: string; status: "PASS" | "FAIL" | "STAMP"; seconds: number; log: string; note?: string };
 type Stamp = { tree: string; at: string; steps: Record<string, string[] | "all"> };
@@ -17,6 +17,9 @@ const SPEC = /^tests\/e2e\/[^/]+\.spec\.ts$/;
 const EVALS = /^evals\/(cases\.ts|baseline\.json|run\.ts)$/;
 const CHROME = /^tests\/chrome\/update\.ts$/;
 const SANDBOXED = process.env.SANDBOX_RUNTIME === "1";
+const EVAL_SHARDS = Number(process.env.TABBY_EVAL_SHARDS) || 4;
+const PW_WORKERS = Number(process.env.TABBY_PW_WORKERS) || 3;
+const BROWSERS = Number(process.env.TABBY_GATE_BROWSERS) || 8;
 
 function git(args: string[]): string {
   const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -53,31 +56,31 @@ const unit = (files: string[]): Step => ({
 const evals: Step = {
   name: "evals",
   cmds: [["bun", "evals/run.ts"]],
-  env: { TABBY_EVALS_DIST: dir("evals/dist"), TABBY_EVAL_SHARDS: process.env.TABBY_EVAL_SHARDS ?? String(CORES) },
-  browser: { scope: [] }
+  env: { TABBY_EVALS_DIST: dir("evals/dist"), TABBY_EVAL_SHARDS: String(EVAL_SHARDS) },
+  browser: { scope: [], count: EVAL_SHARDS }
 };
 const e2e = (specs: string[]): Step => ({
   name: "e2e",
   cmds: [["bun", "scripts/build.ts"], ["bunx", "playwright", "test", ...specs]],
-  env: { TABBY_OUTDIR: dir("e2e/dist"), TABBY_EXTENSION_PATH: dir("e2e/dist"), TABBY_PW_OUT: dir("e2e") },
-  browser: { scope: specs }
+  env: { TABBY_OUTDIR: dir("e2e/dist"), TABBY_EXTENSION_PATH: dir("e2e/dist"), TABBY_PW_OUT: dir("e2e"), TABBY_PW_WORKERS: String(PW_WORKERS) },
+  browser: { scope: specs, count: PW_WORKERS }
 });
 const release: Step = {
   name: "release",
   cmds: [["bun", "scripts/package.ts", "--test"]],
-  env: { TABBY_PW_OUT: dir("release") },
-  browser: { scope: [] }
+  env: { TABBY_PW_OUT: dir("release"), TABBY_PW_WORKERS: String(PW_WORKERS) },
+  browser: { scope: [], count: PW_WORKERS }
 };
 const chrome: Step = {
   name: "chrome",
   cmds: [["bun", "tests/chrome/update.ts"]],
   env: { TABBY_RELEASE_DIR: dir("chrome/release") },
-  browser: { scope: [] }
+  browser: { scope: [], count: 1 }
 };
 
 export function planFor(changed: string[] | null, full: boolean): Plan {
   if (changed === null || full) {
-    return { changed, selection: "full", first: [deps], steps: [check, ...types, unit([]), evals, e2e([]), release, chrome] };
+    return { changed, selection: "full", first: [deps], steps: [check, ...types, unit([]), chrome, evals, e2e([]), release] };
   }
   const live = changed.filter((p) => !DOCS.test(p));
   if (live.length === 0) return { changed, selection: "none", first: [], steps: [] };
@@ -87,9 +90,9 @@ export function planFor(changed: string[] | null, full: boolean): Plan {
   const specs = present.filter((p) => SPEC.test(p));
   const steps: Step[] = [check, ...types];
   if (units.length) steps.push(unit(units));
+  if (present.some((p) => CHROME.test(p))) steps.push(chrome);
   if (present.some((p) => EVALS.test(p))) steps.push(evals);
   if (specs.length) steps.push(e2e(specs));
-  if (present.some((p) => CHROME.test(p))) steps.push(chrome);
   return { changed, selection: "partial", first: [deps], steps };
 }
 
@@ -123,6 +126,19 @@ function writeStamp(tree: string, passed: Step[]): void {
   writeFileSync(stampPath(tree), `${JSON.stringify(stamp, null, 2)}\n`);
 }
 
+let freeBrowsers = BROWSERS;
+const waitingForBrowsers: (() => void)[] = [];
+async function takeBrowsers(n: number): Promise<number> {
+  const want = Math.min(n, BROWSERS);
+  while (freeBrowsers < want) await new Promise<void>((resolve) => waitingForBrowsers.push(resolve));
+  freeBrowsers -= want;
+  return want;
+}
+function giveBrowsers(n: number): void {
+  freeBrowsers += n;
+  for (const wake of waitingForBrowsers.splice(0)) wake();
+}
+
 async function execute(step: Step, stamp: Stamp | null): Promise<Result> {
   const log = path.join(GATE_DIR, `${step.name.replace(":", "-")}.log`);
   const started = performance.now();
@@ -138,7 +154,8 @@ async function execute(step: Step, stamp: Stamp | null): Promise<Result> {
     ].join("\n") + "\n");
     return { name: step.name, status: "FAIL", seconds: elapsed(), log, note: "needs a browser: run `bun run test` outside the sandbox first" };
   }
-  let out = "", code = 0;
+  const held = step.browser ? await takeBrowsers(step.browser.count) : 0;
+  let out = held ? `# started after ${elapsed().toFixed(1)}s waiting for ${held} of ${BROWSERS} browser slots\n` : "", code = 0;
   for (const cmd of step.cmds) {
     out += `$ ${cmd.join(" ")}\n`;
     const proc = Bun.spawn(cmd, { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, ...step.env } });
@@ -147,6 +164,7 @@ async function execute(step: Step, stamp: Stamp | null): Promise<Result> {
     code = exit;
     if (code !== 0) break;
   }
+  if (held) giveBrowsers(held);
   writeFileSync(log, out);
   return { name: step.name, status: code === 0 ? "PASS" : "FAIL", seconds: elapsed(), log };
 }
@@ -158,6 +176,7 @@ function report(r: Result): void {
 function describe(plan: Plan): void {
   console.log(plan.changed ? `${plan.changed.length} changed files` : "full run (no --base/--changed, or the base is not in this clone)");
   console.log(`selection: ${plan.selection}`);
+  if (plan.steps.some((s) => s.browser)) console.log(`browsers: at most ${BROWSERS} at once (evals ${EVAL_SHARDS}, Playwright ${PW_WORKERS} workers per suite, real Chrome 1)`);
   if (plan.selection === "none") console.log("  nothing to run (documents only)");
   for (const s of plan.first) console.log(`  first:      ${s.name}`);
   for (const s of plan.steps) console.log(`  concurrent: ${s.name} — ${s.cmds.map((c) => c.join(" ")).join(" && ")}`);

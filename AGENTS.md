@@ -26,7 +26,7 @@ A Claude Code session here runs with no permission prompts. That holds when:
 ## Gate
 
 - There is no CI. The pre-push hook is the gate.
-- `git push` runs `.githooks/pre-push` (the shared wrapper) → `.githooks/gate` → `bun scripts/gate.ts --base <remote sha>`, in parallel: `bun install --frozen-lockfile` first, then check ‖ three typechecks ‖ unit (`bun test --parallel`, every core) ‖ evals (one browser per core) ‖ browser suite (Playwright, every core) ‖ release ZIP suite ‖ real Chrome. Each step logs to `work/gate/<step>.log`.
+- `git push` runs `.githooks/pre-push` (the shared wrapper) → `.githooks/gate` → `bun scripts/gate.ts --base <remote sha>`, in parallel: `bun install --frozen-lockfile` first, then check ‖ three typechecks ‖ unit (`bun test --parallel`, every core) ‖ real Chrome ‖ evals (4 browsers) ‖ browser suite (Playwright, 3 workers) ‖ release ZIP suite (3 workers). At most 8 browsers run at once; a browser step waits for free slots. Each step logs to `work/gate/<step>.log`.
 - It runs what the diff touches: docs only run nothing; one test file runs that file; anything else runs everything. It prints `selection: none|partial|full`.
 - Browsers can't start inside the Claude Code sandbox. There, browser steps pass only if `bun run test` (full gate, run outside the sandbox) passed on the same clean tree; otherwise the push is refused with that instruction.
 - Never skip it: `--no-verify`, `LEFTHOOK=0`, `core.hooksPath` overrides and direct or force pushes to `main` are denied in `.claude/settings.json`. A SessionStart hook sets `core.hooksPath=.githooks`.
@@ -45,7 +45,7 @@ bun run test:release  # the browser suite against the packaged release ZIP
 bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, incognito
 ```
 
-- Env: `TABBY_HEADED=1` shows the browser and adds the audible-tab test. `TABBY_CHROMIUM_PATH` sets the browser-suite binary; `TABBY_CHROME_PATH` the Chrome for `test:chrome`. `TABBY_SEED=<seed>` replays a property-test failure. `TABBY_EVAL_SHARDS` sets eval browsers (default 4; the gate uses one per core).
+- Env: `TABBY_HEADED=1` shows the browser and adds the audible-tab test. `TABBY_CHROMIUM_PATH` sets the browser-suite binary; `TABBY_CHROME_PATH` the Chrome for `test:chrome`. `TABBY_SEED=<seed>` replays a property-test failure. `TABBY_EVAL_SHARDS` sets eval browsers (default 4). The gate also reads `TABBY_PW_WORKERS` (Playwright workers, default 3) and `TABBY_GATE_BROWSERS` (browsers at once, default 8).
 - Flake hunt, by hand: `TABBY_PROPERTY_RUNS=50000 bun run test:unit` and `bun run build && bunx playwright test --repeat-each=3`.
 - Verification is evals and browser tests. Unit tests are not.
 - Unit tests (`tests/unit/`) cover only non-obvious pure logic. Delete tests that restate config, constants or library behavior.
