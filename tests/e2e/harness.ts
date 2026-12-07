@@ -1,4 +1,4 @@
-import { chromium, type BrowserContext } from "@playwright/test";
+import { chromium, type BrowserContext, type Worker } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -73,6 +73,24 @@ export async function launch(profilePath: string, servers: Pick<Servers, "httpsP
 export async function extensionIdOf(context: BrowserContext): Promise<string> {
   const worker = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
   return new URL(worker.url()).host;
+}
+
+export async function extensionWorker(context: BrowserContext, id: string, timeout = 30_000): Promise<Worker> {
+  const keeper = await context.newPage();
+  await keeper.goto(`chrome-extension://${id}/manifest.json`);
+  const waiting = new Map<Worker, Promise<Worker | null>>();
+  const ready = (worker: Worker) => worker.evaluate(async () => {
+    const g = globalThis as any;
+    while (g.serviceWorker?.state !== "activated" || typeof g.chrome?.runtime?.reload !== "function") await new Promise((r) => setTimeout(r, 20));
+  }).then(() => worker, () => { waiting.delete(worker); return null; });
+  const pause = () => new Promise<null>((r) => setTimeout(() => r(null), 250));
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    for (const worker of context.serviceWorkers()) if (worker.url().includes(id) && !waiting.has(worker)) waiting.set(worker, ready(worker));
+    const found = await Promise.race([...waiting.values(), pause()].map((p) => p.then((w) => w ?? pause())));
+    if (found) return found;
+  }
+  throw new Error(`Tabby's service worker never got its extension APIs within ${timeout}ms`);
 }
 
 export function normalizeShortcut(shortcut = ""): string {

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { extensionIdOf, extensionPath, launch, launchUpdated, startServers, type Servers } from "./harness";
+import { extensionIdOf, extensionPath, extensionWorker, launch, launchUpdated, startServers, type Servers } from "./harness";
 
 declare const chrome: any;
 let servers: Servers;
@@ -35,7 +35,7 @@ test("an install folder holding the running version never triggers a reload", as
   const context = await launch(path.join(work, "profile"), servers, folder);
   try {
     const id = await extensionIdOf(context);
-    const worker = context.serviceWorkers().find((w) => w.url().includes(id))!;
+    const worker = await extensionWorker(context, id);
     await worker.evaluate(() => { (self as any).reloadRequests = 0; chrome.runtime.reload = () => { (self as any).reloadRequests++; }; });
     await worker.evaluate(() => chrome.alarms.create("inactive-collapse", { when: Date.now() + 50, periodInMinutes: 1 }));
     for (let i = 0; i < 3; i++) { const popup = await context.newPage(); await popup.goto(`chrome-extension://${id}/popup.html`); await popup.close(); }
@@ -71,16 +71,16 @@ test("replacing the install folder's contents makes Tabby reload, and the new ve
     fs.cpSync(extensionPath, folder, { recursive: true, force: true });
     fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
-    const worker = context.serviceWorkers().find((w) => w.url().includes(id))!;
+    const worker = await extensionWorker(context, id);
     await worker.evaluate(() => { (self as any).reloadRequests = 0; chrome.runtime.reload = () => { (self as any).reloadRequests++; }; });
     await worker.evaluate(() => chrome.alarms.create("inactive-collapse", { when: Date.now() + 50, periodInMinutes: 1 }));
     await expect.poll(() => worker.evaluate(() => (self as any).reloadRequests), { timeout: 15_000 }).toBeGreaterThan(0);
     await context.close();
 
     context = await launchUpdated(profile, servers, folder, id, manifest.version);
-    expect(await extensionIdOf(context)).toBe(id);
     const after = await context.newPage();
     await after.goto(`chrome-extension://${id}/dashboard.html`);
+    expect(await after.evaluate(() => chrome.runtime.id)).toBe(id);
     expect(await after.evaluate(() => chrome.runtime.getManifest().version)).toBe(manifest.version);
     const stored = await after.evaluate(() => chrome.storage.local.get(["sessions", "settings"]));
     expect(stored.sessions.map((s: { id: string }) => s.id)).toEqual(["keep-me"]);
@@ -134,7 +134,7 @@ async function staleWorkerScenario(makeOld: (code: string, file: string, version
   let ctx = await launch(profile, servers, folder);
   const ask = async (msg: object) => {
     const page = await ctx.newPage();
-    try { await page.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 5000 }); return await page.evaluate((m) => chrome.runtime.sendMessage(m), msg); }
+    try { await page.goto(`chrome-extension://${id}/dashboard.html`, { timeout: 5000, waitUntil: "commit" }); return await page.evaluate((m) => chrome.runtime.sendMessage(m), msg); }
     catch { return null; } finally { await page.close().catch(() => {}); }
   };
   const id = await extensionIdOf(ctx);
@@ -165,9 +165,9 @@ test("a worker too old to report its version (before 2.6.3) is reloaded when the
     if (file === "popup.js" || file === "dashboard.js") old = old.replace('type: "build-version"', 'type: "focus-status"');
     return old;
   }, async (ctx, id) => {
-    const worker = ctx.serviceWorkers().find((w) => w.url().includes(id)) || await ctx.waitForEvent("serviceworker");
+    const worker = await extensionWorker(ctx, id);
     expect(await worker.evaluate(() => fetch("/service-worker.js").then((r) => r.text()).then((t) => t.includes('case "build-version"')))).toBe(true);
     const popup = await ctx.newPage();
-    await popup.goto(`chrome-extension://${id}/popup.html`, { timeout: 5000 }).catch(() => {});
+    await popup.goto(`chrome-extension://${id}/popup.html`, { timeout: 5000, waitUntil: "commit" }).catch(() => {});
   });
 });
