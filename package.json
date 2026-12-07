@@ -12,7 +12,7 @@
     "package": "bun scripts/package.ts",
     "test:release": "bun scripts/package.ts --test",
     "test:chrome": "bun tests/chrome/update.ts",
-    "test": "bun run check && bun run typecheck && bun run test:unit && bun run evals && bun run test:e2e",
+    "test": "bun scripts/gate.ts",
     "flags:docs": "bun scripts/flags-docs.ts"
   },
   "devDependencies": {

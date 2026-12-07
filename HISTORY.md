@@ -74,9 +74,9 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 
 - A CSV cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`. Page titles are untrusted, and spreadsheets run such cells as formulas.
 
-## Build, release and CI
+## Build, release and gate
 
-`scripts/`, `.github/workflows/ci.yml`, `playwright.config.ts`
+`scripts/`, `.githooks/`, `.github/workflows/ci.yml`, `playwright.config.ts`
 
 - `zip -X` makes the ZIP the same wherever it is built.
 - `test:release` runs the browser suite against the unzipped release, so what ships is what was tested.
@@ -86,10 +86,10 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
   - No pinned version in the README (`tabby-1.1.1` is the historical folder name, not a pin).
   - The flags table is current.
   - No comments.
-- CI runs on `ubuntu-24.04`, pinned because Playwright must support the OS. It also ships Google Chrome stable for `test:chrome`.
-- Nightly CI runs at about 3am Pacific, adding macOS and flake hunting.
-- CI skips changes to Markdown and `docs/` only (owner's call, 2026-12-01): they can't change the extension. `bun run check` still checks README and PRODUCT.md rules locally and on the next code change.
-- CI retries a failed test once. A pass on retry is reported as flaky so it gets fixed.
+- No CI since 2026-12-06 (development directive 25): one environment, and every tool runs on the Mac, so the pre-push hook (`scripts/gate.ts`) is the merge gate. `ci.yml` is a manual `workflow_dispatch` mirror. The Linux/macOS nightly matrix went with it; the gate runs on macOS only.
+- The gate runs every step at once. Each browser step builds into its own folder under `work/gate/` and Playwright writes to its own output folder (`TABBY_PW_OUT`), so parallel suites never share `dist/`, `release/` or `test-results/`.
+- The gate skips Markdown and `docs/` changes (owner's call, 2026-12-01): they can't change the extension. `bun run check` still checks README and PRODUCT.md rules on the next code change.
+- Chromium can't start inside the Claude Code sandbox, where agents push. A full `bun run test` outside the sandbox on a clean tree records its passing browser steps under `.git/tabby-gate/<tree>.json`; the sandboxed hook accepts those steps for that exact tree and refuses the push otherwise.
 
 ## Tests and evals
 
@@ -97,7 +97,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 
 - Google Chrome ignores `--load-extension`, so `tests/e2e` uses Playwright's Chromium (`TABBY_CHROMIUM_PATH` picks another build).
 - The test HTTPS certificate is generated on each run, so nothing secret is committed.
-- The proxy is bypassed so a CI or corporate proxy can't fail a test.
+- The proxy is bypassed so a corporate proxy can't fail a test.
 - Tests reach the service worker through `extensionWorker`.
   - It waits until the worker is `activated` with `chrome.runtime` bound. Playwright hands over a worker as soon as Chromium starts it, still `parsed` with only `chrome.loadTimes`/`csi` (not even `setTimeout`); about 1 cold run in 14 stubbed `chrome.runtime.reload` there and failed with `Cannot set properties of undefined (setting 'reload')`.
   - It first opens a tab on Tabby's `manifest.json`. With no extension tab open, Chrome runs the extension's process at background priority, and on a busy Mac each worker call stalled for seconds (14 CPU hogs: worker ready in 31s, calls up to 19.5s; with the tab: 8ms and 1–2ms). The manifest tab runs no Tabby code, so it can't trigger the reload checks under test.

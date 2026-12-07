@@ -1,15 +1,16 @@
 import { $ } from "bun";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { build, outdir } from "./build";
+import { build } from "./build";
 
 const root = path.resolve(import.meta.dir, "..");
-const releaseDir = path.join(root, "release");
+const releaseDir = path.resolve(root, process.env.TABBY_RELEASE_DIR || "release");
 
 export async function packageRelease(): Promise<{ version: string; zip: string; source: string; extracted: string }> {
-  const version = await build();
-  const name = `tabby-${version}`;
   rmSync(releaseDir, { recursive: true, force: true });
+  const outdir = path.join(releaseDir, "dist");
+  const version = await build({ outdir });
+  const name = `tabby-${version}`;
   const staging = path.join(releaseDir, "staging");
   mkdirSync(staging, { recursive: true });
   cpSync(outdir, path.join(staging, name), { recursive: true });
@@ -19,6 +20,7 @@ export async function packageRelease(): Promise<{ version: string; zip: string; 
   const source = path.join(releaseDir, `tabby-source-${version}.zip`);
   await $`git archive --format=zip --prefix=tabby-source-${version}/ -o ${source} HEAD`.cwd(root);
   rmSync(staging, { recursive: true, force: true });
+  rmSync(outdir, { recursive: true, force: true });
 
   const extractedRoot = path.join(releaseDir, "extracted");
   mkdirSync(extractedRoot, { recursive: true });

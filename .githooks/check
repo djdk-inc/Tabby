@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+unset $(git rev-parse --local-env-vars)
+exec bun scripts/gate.ts "$@"

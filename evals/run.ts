@@ -129,10 +129,11 @@ async function runShard(shard: EvalCase[], dist: string): Promise<Result[]> {
 }
 
 async function runAll(): Promise<Result[]> {
-  await build();
+  const dist = path.resolve(process.env.TABBY_EVALS_DIST || "work/evals-dist");
+  await build({ outdir: dist });
   const n = Math.max(1, Number(process.env.TABBY_EVAL_SHARDS) || 4);
   const shards = Array.from({ length: n }, (_, i) => cases.filter((_, j) => j % n === i));
-  const done = await Promise.all(shards.map((shard) => runShard(shard, path.resolve("dist"))));
+  const done = await Promise.all(shards.map((shard) => runShard(shard, dist)));
   const byKey = new Map(done.flat().map((r) => [`${r.kind}: ${r.name}`, r]));
   return cases.map((c) => byKey.get(`${c.kind}: ${c.name}`)!);
 }

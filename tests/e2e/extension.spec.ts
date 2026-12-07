@@ -56,7 +56,7 @@ test("popup and dashboard render as real extension pages", async () => {
   const dash = await context.newPage(); await dash.goto(`chrome-extension://${extensionId}/dashboard.html`);
   await expect(dash.locator("[data-tab]")).toHaveText(["Sessions", "Saved", "Settings"]);
   await expect(dash.locator("#sessions")).toBeVisible();
-  await dash.screenshot({ path:"work/dashboard.png", fullPage:true });
+  await dash.screenshot({ path:test.info().outputPath("dashboard.png"), fullPage:true });
   await dash.close();
 });
 

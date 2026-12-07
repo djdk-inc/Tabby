@@ -1,13 +1,6 @@
 name: CI
 
 on:
-  pull_request:
-    paths-ignore: ["**.md", "docs/**"]
-  push:
-    branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
-  schedule:
-    - cron: "17 11 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -81,7 +74,6 @@ jobs:
 
   nightly:
     name: Nightly flake hunt (${{ matrix.os }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:

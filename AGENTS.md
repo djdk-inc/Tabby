@@ -4,7 +4,7 @@ Read the owner's directives first: https://github.com/djdk-inc/development
 
 ## Rules
 
-- Tabby has real users. Work on a branch; land through a PR that passes CI. The owner merges. Never push to or merge into `main`.
+- Tabby has real users. Work on a branch and open a PR. `main` moves only through `land` (see Gate). Never push to `main`.
 - TypeScript only; `bun run check` fails on any `.js`/`.mjs`/`.cjs` file. Only exception: `install.sh` (shell, since installers have no Bun).
 - No comments in code. Reasons go in HISTORY.md.
 - Bun is the toolchain (`bun install`, `bun run …`, `bun test`); lockfile `bun.lock`.
@@ -23,23 +23,33 @@ A Claude Code session here runs with no permission prompts. That holds when:
 - The SessionStart hook has run `bun scripts/setup.ts`.
 - Reasons: HISTORY.md, "Agent environment".
 
+## Gate
+
+- There is no CI. The pre-push hook is the gate.
+- `git push` runs `.githooks/pre-push` → `bun scripts/gate.ts --base <remote sha>`, in parallel: `bun install --frozen-lockfile` first, then check ‖ three typechecks ‖ unit (`bun test --parallel`, every core) ‖ evals (one browser per core) ‖ browser suite (Playwright, every core) ‖ release ZIP suite ‖ real Chrome. Each step logs to `work/gate/<step>.log`.
+- It runs what the diff touches: docs only run nothing; one test file runs that file; anything else runs everything. It prints `selection: none|partial|full`.
+- Browsers can't start inside the Claude Code sandbox. There, browser steps pass only if `bun run test` (full gate, run outside the sandbox) passed on the same clean tree; otherwise the push is refused with that instruction.
+- Never skip it: `--no-verify`, `LEFTHOOK=0`, `core.hooksPath` overrides and direct or force pushes to `main` are denied in `.claude/settings.json`. A SessionStart hook sets `core.hooksPath=.githooks`.
+- `main` moves only through `land <branch...>`: it rebases the branches onto `origin/main`, runs this hook on the combined tree, and fast-forwards `main` only when green.
+- A pushed, green branch is ready to land.
+
 ## Testing
 
-`bun run test` is the gate. CI runs it on every PR. Done means it passes.
+`bun run test` runs the full gate. Done means it passes.
 
 ```sh
 bun scripts/setup.ts  # dependencies from bun.lock, Chromium if missing
-bun run test          # check, typecheck, unit, evals, browser suite, in order
+bun run test          # the full gate: everything below, in parallel
 bun run test:release  # the browser suite against the packaged release ZIP
 bun run test:chrome   # Google Chrome itself: install.sh, live update, restart, incognito
 ```
 
-- Env: `TABBY_HEADED=1` shows the browser and adds the audible-tab test. `TABBY_CHROMIUM_PATH` sets the browser-suite binary; `TABBY_CHROME_PATH` the Chrome for `test:chrome`. `TABBY_SEED=<seed>` replays a property-test failure. `TABBY_EVAL_SHARDS` sets eval browsers (default 4).
-- Nightly CI on Linux and macOS repeats the browser suite 3× and runs property tests at 25× inputs.
+- Env: `TABBY_HEADED=1` shows the browser and adds the audible-tab test. `TABBY_CHROMIUM_PATH` sets the browser-suite binary; `TABBY_CHROME_PATH` the Chrome for `test:chrome`. `TABBY_SEED=<seed>` replays a property-test failure. `TABBY_EVAL_SHARDS` sets eval browsers (default 4; the gate uses one per core).
+- Flake hunt, by hand: `TABBY_PROPERTY_RUNS=50000 bun run test:unit` and `bun run build && bunx playwright test --repeat-each=3`.
 - Verification is evals and browser tests. Unit tests are not.
 - Unit tests (`tests/unit/`) cover only non-obvious pure logic. Delete tests that restate config, constants or library behavior.
 - Evals (`evals/`) drive the built extension in Chromium as a user would, never `src/core` directly. Expected values are correct behavior, so known gaps stay visible.
-- `evals/baseline.json` records passing cases. A case that regresses fails CI. When a case starts passing, run `bun run evals --update` in that PR.
+- `evals/baseline.json` records passing cases. A case that regresses fails the gate. When a case starts passing, run `bun run evals --update` in that PR.
 - Every reported wrong grouping, missed duplicate or wrongly closed tab becomes an eval case.
 - Browser tests (`tests/e2e/`) use the real extension and real `chrome.*` APIs; nothing is mocked. They run headless (`channel: "chromium"`) and offline: test hosts resolve to a local HTTPS server (`tests/e2e/harness.ts`).
 - Installer tests run `install.sh` against local ZIPs in throwaway home folders.

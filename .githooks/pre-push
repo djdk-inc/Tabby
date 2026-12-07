@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+refs=0
+pushes=0
+base=
+while read -r _ local_sha _ remote_sha; do
+  refs=$((refs + 1))
+  if [ "$local_sha" = "$zero" ]; then
+    continue
+  fi
+  pushes=$((pushes + 1))
+  if [ -z "$base" ]; then
+    base=$remote_sha
+  fi
+done
+if [ "$refs" -gt 0 ] && [ "$pushes" -eq 0 ]; then
+  exit 0
+fi
+if [ -z "$base" ] || [ "$base" = "$zero" ]; then
+  exec "$(dirname "$0")/check" --changed
+fi
+exec "$(dirname "$0")/check" --base "$base"
