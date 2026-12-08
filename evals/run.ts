@@ -21,7 +21,10 @@ async function evaluate(c: EvalCase, page: Page, worker: Worker): Promise<Result
           let win: chrome.windows.Window | undefined;
           try { win = await chrome.windows.create({ url, focused: false }); } catch (e) { return { opened: false, error: String(e) }; }
           const tab = win!.tabs![0]!;
-          await new Promise((r) => setTimeout(r, 900));
+          for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+            const now = await chrome.tabs.get(tab.id!);
+            if (now.status === "complete" && now.url) break;
+          }
           await chrome.runtime.sendMessage({ type: "organize", windowId: win!.id });
           const now = await chrome.tabs.get(tab.id!);
           const title = now.groupId >= 0 ? (await chrome.tabGroups.get(now.groupId)).title ?? "" : null;
@@ -37,7 +40,10 @@ async function evaluate(c: EvalCase, page: Page, worker: Worker): Promise<Result
         await setSettings({ stripTracking: c.stripTracking ?? true, autoOrganize: false, focusLimitEnabled: false });
         got = await page.evaluate(async ({ a, b }) => {
           const win = await chrome.windows.create({ url: [a, b], focused: false });
-          await new Promise((r) => setTimeout(r, 900));
+          for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+            const tabs = await chrome.tabs.query({ windowId: win!.id });
+            if (tabs.length === 2 && tabs.every((t) => t.status === "complete" && t.url)) break;
+          }
           await chrome.runtime.sendMessage({ type: "dedupe", windowId: win!.id });
           const left = (await chrome.tabs.query({ windowId: win!.id })).length;
           await chrome.windows.remove(win!.id!);

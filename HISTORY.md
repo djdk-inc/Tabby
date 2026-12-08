@@ -113,6 +113,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - Eval answers describe correct behavior. Cases Tabby gets wrong today stay in the corpus (marked in `evals/baseline.json`), so the score shows real quality. Every user-reported wrong grouping, missed duplicate or wrongly closed tab becomes a case.
 - In evals, hostnames don't resolve, so tabs keep their URL on an error page. Chrome's http→https upgrade is off, so `http` stays `http`.
 - Evals run in 4 separate browsers at once. Settings are per profile, so cases in one browser must run one at a time.
+- Grouping and dedupe evals wait until each new tab is `complete` with its URL (up to 10s) before organizing, not a fixed 900ms. On a cold gate with 8 browsers starting, one shard organized tabs that had no URL yet and three grouping cases read `null` (co.jp, port, localhost), a false regression that blocked a push (2026-12-07).
 - Property tests print their seed on failure; `TABBY_SEED=<seed>` reproduces it.
 - Chrome's name for arrow keys in shortcuts changed across versions ("Right" vs "Right Arrow"), so tests normalize it.
 
