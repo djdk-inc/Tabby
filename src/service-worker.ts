@@ -1,6 +1,6 @@
 import {
-  DEFAULTS, FOCUS_TAB_LIMIT, adjacentTabId, canonicalUrl, chooseDuplicateKeeper, groupTitle,
-  addToErrorLog, focusLimitExceeded, groupsInOrder, upgradeFocusDefaults, isFocusScheduleActive, isProtected, isWebUrl, mergePlan, restrictedDomainForUrl, tabDestination,
+  DEFAULTS, adjacentTabId, canonicalUrl, chooseDuplicateKeeper, groupTitle,
+  addToErrorLog, focusLimitExceeded, normalizeFocusLimit, groupsInOrder, upgradeFocusDefaults, isFocusScheduleActive, isProtected, isWebUrl, mergePlan, restrictedDomainForUrl, tabDestination,
   type ErrorEntry, type Session, type Settings
 } from "./core";
 import { UserFacingError } from "./errors";
@@ -34,7 +34,7 @@ async function focusStatus(cfg: Settings | null = null, now = new Date()): Promi
   return {
     enabled: Boolean(current.focusLimitEnabled),
     active: Boolean(current.focusLimitEnabled && isFocusScheduleActive(now, current.focusStart, current.focusEnd, current.focusDays)),
-    limit: FOCUS_TAB_LIMIT,
+    limit: normalizeFocusLimit(current.focusLimit),
     start: current.focusStart,
     end: current.focusEnd,
     days: current.focusDays,
@@ -54,7 +54,7 @@ async function enforceTabLimit(tab: Tab, { created = false } = {}): Promise<Limi
   await chrome.storage.session.set({ focusTabDomains });
   if (!created && !known) return { closed: false };
   if (!(await focusStatus(cfg)).active) return { closed: false };
-  const domain = focusLimitExceeded(tab, prior, await chrome.tabs.query({ windowType: "normal" }), cfg.focusDomains);
+  const domain = focusLimitExceeded(tab, prior, await chrome.tabs.query({ windowType: "normal" }), cfg.focusDomains, normalizeFocusLimit(cfg.focusLimit));
   if (!domain) return { closed: false };
   await unlessStripChanged(() => chrome.tabs.remove(tabId));
   return { closed: true, domain };

@@ -9,6 +9,7 @@ export type Settings = Flags & {
   focusEnd: string;
   focusDays: number[];
   focusDomains: string[];
+  focusLimit: number;
 };
 type BooleanKeys<T> = { [K in keyof T]: T[K] extends boolean ? K : never }[keyof T];
 const everyToggleHasAFlag: Exclude<BooleanKeys<Settings>, FlagName> extends never ? true : never = true;
@@ -50,10 +51,14 @@ export const DEFAULTS: Settings = {
   focusStart: "00:00",
   focusEnd: "00:00",
   focusDays: [0, 1, 2, 3, 4, 5, 6],
-  focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"]
+  focusDomains: ["youtube.com", "reddit.com", "x.com", "instagram.com", "tiktok.com"],
+  focusLimit: 3
 };
 
-export const FOCUS_TAB_LIMIT = 3;
+export function normalizeFocusLimit(value: unknown): number {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 50) : DEFAULTS.focusLimit;
+}
 
 export function upgradeFocusDefaults<T extends Partial<Settings> | undefined>(settings: T): T {
   if (!settings) return settings;
@@ -172,7 +177,7 @@ export function tabDestination(tab: TabLike): string {
   return tab.pendingUrl || tab.url || "";
 }
 
-export function focusLimitExceeded(tab: TabLike, priorDomain: string | null | undefined, allTabs: TabLike[], domains: unknown, limit = FOCUS_TAB_LIMIT): string | null {
+export function focusLimitExceeded(tab: TabLike, priorDomain: string | null | undefined, allTabs: TabLike[], domains: unknown, limit = DEFAULTS.focusLimit): string | null {
   const domain = restrictedDomainForUrl(tabDestination(tab), domains);
   if (!domain || domain === priorDomain) return null;
   const holding = allTabs.filter((other) => other.id !== tab.id && restrictedDomainForUrl(tabDestination(other), domains) === domain);

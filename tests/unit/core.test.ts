@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   DEFAULTS, canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
-  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded,
+  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded, normalizeFocusLimit,
   type ErrorEntry, type MergeStep, type WindowLike
 } from "../../src/core";
 import { sessionsToCsv } from "../../src/export";
@@ -123,4 +123,14 @@ test("feature flags parse strictly: a typo or a non-boolean fails the build inst
   assert.deepEqual(parseFlags(" focusLimitEnabled = true , dedupeOnNavigate=false"), { focusLimitEnabled: true, dedupeOnNavigate: false });
   assert.throws(() => parseFlags("focusLimitEnabeld=true"), /Unknown feature flag/);
   assert.throws(() => parseFlags("focusLimitEnabled=yes"), /must be true or false/);
+});
+
+test("focus limit follows the configured number and falls back safely on bad stored values", () => {
+  const domains = ["youtube.com"];
+  const yt = (id: number) => ({ id, url: `https://www.youtube.com/watch?v=${id}` });
+  const open = [yt(1), yt(2), yt(3), yt(4), yt(5)];
+  assert.equal(focusLimitExceeded(yt(6), undefined, [...open, yt(6)], domains, 5), "youtube.com");
+  assert.equal(focusLimitExceeded(yt(5), undefined, open, domains, 5), null);
+  assert.equal(focusLimitExceeded(yt(2), undefined, [yt(1), yt(2)], domains, 1), "youtube.com");
+  assert.deepEqual([5, "7", 2.9, 0, -3, "x", null, undefined, 500].map(normalizeFocusLimit), [5, 7, 2, 3, 3, 3, 3, 3, 50]);
 });

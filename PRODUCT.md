@@ -47,9 +47,9 @@ Two URLs match ignoring the `#fragment`, `www.`, host case, a trailing `/` on th
 
 ## 7. Focus tab limits
 
-**Enable focus tab limits**: during **Active hours / days**, each of the **Limited domains** allows 3 tabs across all regular windows. A fourth closes as it opens.
+**Enable focus tab limits**: during **Active hours / days**, each of the **Limited domains** allows **Tabs allowed per domain** tabs (1–50, default 3) across all regular windows. One more closes as it opens.
 
-- Defaults: all day, every day; youtube.com, reddit.com, x.com, instagram.com, tiktok.com.
+- Defaults: 3 tabs; all day, every day; youtube.com, reddit.com, x.com, instagram.com, tiktok.com.
 - Hours are local. Equal start and end mean all day. An overnight range (22:00–06:00) belongs to its start day. The start minute counts; the end minute does not.
 - One domain per line. Pasted URLs, `www.` and capitals are cleaned up. Subdomains count (`old.reddit.com` is `reddit.com`); look-alikes (`notreddit.com`) do not.
 - Every tab on the domain counts, including pinned, audible and loading tabs (by destination).
@@ -132,7 +132,7 @@ Chrome may leave a conflicting shortcut unassigned; set it at `chrome://extensio
 | `stripTracking` | on | Ignore tracking parameters (utm_*, fbclid, gclid…) when matching duplicates |
 | `protectPinned` | on | Never close or regroup pinned tabs |
 | `protectAudible` | on | Never close or regroup tabs playing audio |
-| `focusLimitEnabled` | **off** | Focus tab limits: at most 3 tabs per limited domain during focus hours |
+| `focusLimitEnabled` | **off** | Focus tab limits: a capped number of tabs (default 3) per limited domain during focus hours |
 <!-- flags-table:end -->
 
 ## 16. Privacy and permissions

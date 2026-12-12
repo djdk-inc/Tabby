@@ -6,8 +6,9 @@
 <section id="settings" class="panel">
   <div class="card">
     <h2>Focus tab limit</h2>
-    <p class="muted">During focus hours, Tabby allows up to 3 tabs for each domain below across all Chrome windows. A fourth tab on that domain closes as soon as it opens.</p>
+    <p class="muted">During focus hours, Tabby allows up to the number of tabs below for each domain across all Chrome windows. A tab over the limit closes as soon as it opens.</p>
     <label class="setting">Enable focus tab limits <input type="checkbox" data-setting="focusLimitEnabled"></label>
+    <label class="setting">Tabs allowed per domain <input type="number" min="1" max="50" data-setting="focusLimit"></label>
     <div class="setting"><span>Active hours <span class="muted">(your local time)</span></span><span class="time-range"><input aria-label="Focus start" type="time" data-setting="focusStart"> to <input aria-label="Focus end" type="time" data-setting="focusEnd"></span></div>
     <fieldset><legend>Active days</legend><div class="weekday-grid">
       <label><input type="checkbox" data-focus-day="1"> Mon</label><label><input type="checkbox" data-focus-day="2"> Tue</label><label><input type="checkbox" data-focus-day="3"> Wed</label><label><input type="checkbox" data-focus-day="4"> Thu</label><label><input type="checkbox" data-focus-day="5"> Fri</label><label><input type="checkbox" data-focus-day="6"> Sat</label><label><input type="checkbox" data-focus-day="0"> Sun</label>
