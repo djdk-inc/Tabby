@@ -248,6 +248,16 @@ export function savedUrls(sessions: Pick<Session, "windows">[], filter: SavedFil
     .sort((a, b) => a.url.localeCompare(b.url));
 }
 
+export function removeSavedUrls(sessions: Session[], filter: SavedFilter = "all", stripTracking = true): Session[] {
+  const gone = new Set(savedUrls(sessions, filter, stripTracking).map((e) => e.url));
+  if (!gone.size) return sessions;
+  return sessions
+    .map((s) => ({ ...s, windows: s.windows
+      .map((w) => ({ ...w, tabs: w.tabs.filter((t) => !(isWebUrl(t.url) && gone.has(canonicalUrl(t.url, stripTracking)))) }))
+      .filter((w) => w.tabs.length) }))
+    .filter((s) => s.windows.length);
+}
+
 export function adjacentTabId(tabs: (TabLike & { id?: number; index: number })[], activeId: number | undefined, step: number): number | null {
   const ordered = [...tabs].sort((a, b) => a.index - b.index);
   const at = ordered.findIndex((tab) => tab.id === activeId);

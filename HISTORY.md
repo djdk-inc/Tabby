@@ -133,3 +133,12 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 `.gitattributes`
 
 - Every change appends a section here, so whenever one in-flight branch landed, the next conflicted in this file and `land` ejected it; force push is denied, so the fix was a rebase under a new branch name. `HISTORY.md merge=union` keeps both sides' lines (development directive 25); two sections appended at once may lose the blank line between them.
+
+## Clear sessions and Clear saved (2026-12-12)
+
+`src/core.ts`, `src/service-worker.ts`, `src/dashboard.ts`, `public/dashboard.html`
+
+- Saved is not stored: it is derived from sessions (`savedUrls`). So Clear saved edits sessions, through the pure `removeSavedUrls`, instead of wiping a second list.
+- Clear saved removes the listed URLs under the current filter from every session. For a URL saved from both kinds of window the filter lists it, so it goes from both; otherwise the list would not empty.
+- Windows and sessions left with no tabs are dropped, so Sessions never shows empty rows. Non-web tabs (`chrome://`) are never listed in Saved, so they stay.
+- Both buttons confirm first because storage has no undo, and are disabled when there is nothing to clear.

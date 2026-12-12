@@ -135,6 +135,34 @@ test("Saved tab lists each URL once, alphabetically, filterable by incognito", a
   await page.close();
 });
 
+test("Clear saved removes the filtered URLs from every session and Clear sessions empties the list, each after a confirmation", async () => {
+  await api("setStorage", { sessions: [
+    { id:"s-a", name:"A", createdAt:1, windows:[{ incognito:true, tabs:[{ url:"https://zeta.example/p?utm_source=x" }, { url:"https://alpha.example/" }] }] },
+    { id:"s-b", name:"B", createdAt:2, windows:[{ tabs:[{ url:"https://zeta.example/p" }, { url:"https://mid.example/" }] }] }
+  ] });
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html#saved`);
+  const urls = () => page.locator("#savedList a").allTextContents();
+  await expect(page.locator("#savedCount")).toHaveText("3 URLs");
+  await page.getByRole("button", { name:"Incognito" }).click();
+  await expect.poll(urls).toEqual(["https://alpha.example/", "https://zeta.example/p"]);
+  page.once("dialog", (d) => d.dismiss());
+  await page.locator("#clearSaved").click();
+  await expect.poll(urls).toEqual(["https://alpha.example/", "https://zeta.example/p"]);
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#clearSaved").click();
+  await expect(page.locator("#savedList a")).toHaveCount(0);
+  await expect(page.locator("#clearSaved")).toBeDisabled();
+  await page.getByRole("button", { name:"All" }).click();
+  await expect.poll(urls).toEqual(["https://mid.example/"]);
+  await page.getByRole("button", { name:"Sessions" }).click();
+  await expect(page.locator("#sessionList details")).toHaveCount(1);
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#clearSessions").click();
+  await expect(page.locator("#sessionList")).toContainText("No sessions yet.");
+  await expect(page.locator("#clearSessions")).toBeDisabled();
+  await page.close();
+});
+
 test("organizing a background window keeps its tabs in that window", async () => {
   const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`);
   const result = await page.evaluate(async (origin) => {

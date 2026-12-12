@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   DEFAULTS, canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
-  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded,
+  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded, removeSavedUrls,
   type ErrorEntry, type MergeStep, type WindowLike
 } from "../../src/core";
 import { sessionsToCsv } from "../../src/export";
@@ -123,4 +123,16 @@ test("feature flags parse strictly: a typo or a non-boolean fails the build inst
   assert.deepEqual(parseFlags(" focusLimitEnabled = true , dedupeOnNavigate=false"), { focusLimitEnabled: true, dedupeOnNavigate: false });
   assert.throws(() => parseFlags("focusLimitEnabeld=true"), /Unknown feature flag/);
   assert.throws(() => parseFlags("focusLimitEnabled=yes"), /must be true or false/);
+});
+
+test("clearing saved URLs removes what the filter lists everywhere, then drops emptied windows and sessions", () => {
+  const sessions = [
+    { id: "a", name: "A", createdAt: 1, windows: [{ incognito: true, tabs: [{ url: "https://zeta.example/p?utm_source=x" }, { url: "https://alpha.example/" }] }] },
+    { id: "b", name: "B", createdAt: 2, windows: [{ tabs: [{ url: "https://zeta.example/p" }, { url: "https://mid.example/" }, { url: "chrome://settings" }] }] }
+  ];
+  assert.deepEqual(removeSavedUrls(sessions, "all"), [{ id: "b", name: "B", createdAt: 2, windows: [{ tabs: [{ url: "chrome://settings" }] }] }]);
+  assert.deepEqual(removeSavedUrls(sessions, "incognito").map((s) => s.id), ["b"]);
+  assert.deepEqual(removeSavedUrls(sessions, "incognito")[0].windows[0].tabs.map((t) => t.url), ["https://mid.example/", "chrome://settings"]);
+  assert.deepEqual(removeSavedUrls(sessions, "regular").map((s) => s.id), ["a", "b"]);
+  assert.equal(removeSavedUrls([], "all").length, 0);
 });
