@@ -142,3 +142,11 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - A stored value that is not a whole number from 1 to 50 reads as 3 (`normalizeFocusLimit`), so a hand-edited or corrupt setting can't disable the cap or close every tab.
 - The number input clamps to 1–50 through the dashboard's shared `validNumber`; the worker normalizes again because storage is not trusted.
 - It is a number, not an on/off feature, so it has no entry in `src/flags.ts`.
+## Clear sessions and Clear saved (2026-12-12)
+
+`src/core.ts`, `src/service-worker.ts`, `src/dashboard.ts`, `public/dashboard.html`
+
+- Saved is not stored: it is derived from sessions (`savedUrls`). So Clear saved edits sessions, through the pure `removeSavedUrls`, instead of wiping a second list.
+- Clear saved removes the listed URLs under the current filter from every session. For a URL saved from both kinds of window the filter lists it, so it goes from both; otherwise the list would not empty.
+- Windows and sessions left with no tabs are dropped, so Sessions never shows empty rows. Non-web tabs (`chrome://`) are never listed in Saved, so they stay.
+- Both buttons confirm first because storage has no undo, and are disabled when there is nothing to clear.

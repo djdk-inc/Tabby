@@ -1,7 +1,7 @@
 import {
   DEFAULTS, adjacentTabId, canonicalUrl, chooseDuplicateKeeper, groupTitle,
-  addToErrorLog, focusLimitExceeded, normalizeFocusLimit, groupsInOrder, upgradeFocusDefaults, isFocusScheduleActive, isProtected, isWebUrl, mergePlan, restrictedDomainForUrl, tabDestination,
-  type ErrorEntry, type Session, type Settings
+  addToErrorLog, focusLimitExceeded, normalizeFocusLimit, removeSavedUrls, groupsInOrder, upgradeFocusDefaults, isFocusScheduleActive, isProtected, isWebUrl, mergePlan, restrictedDomainForUrl, tabDestination,
+  type ErrorEntry, type SavedFilter, type Session, type Settings
 } from "./core";
 import { UserFacingError } from "./errors";
 import type { FocusStatus } from "./messages";
@@ -319,6 +319,16 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       case "log-error": await recordError({ message: message.message, stack: message.stack }, message.source || "page"); return {};
       case "focus-status": return focusStatus();
       case "build-version": return { version: BUILD_VERSION };
+      case "clear-sessions": {
+        const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
+        await chrome.storage.local.set({ sessions: [] }); return { deleted: sessions.length };
+      }
+      case "clear-saved": {
+        const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
+        const filter: SavedFilter = message.filter === "incognito" || message.filter === "regular" ? message.filter : "all";
+        const kept = removeSavedUrls(sessions, filter, (await settings()).stripTracking);
+        await chrome.storage.local.set({ sessions: kept }); return { deleted: sessions.length - kept.length };
+      }
       case "delete-session": {
         const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
         await chrome.storage.local.set({ sessions: sessions.filter((x) => x.id !== message.id) }); return { deleted: 1 };

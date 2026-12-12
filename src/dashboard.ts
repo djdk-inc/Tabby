@@ -28,6 +28,18 @@ async function stored(): Promise<{ sessions: Session[]; cfg: Settings }> {
   return { sessions: data.sessions || [], cfg: { ...DEFAULTS, ...(data.settings || {}) } };
 }
 
+$("#clearSessions").onclick = async () => {
+  const { sessions } = await stored();
+  if (!sessions.length || !confirm(`Delete all ${plural(sessions.length, "session")}? This can't be undone.`)) return;
+  act("clear-sessions").catch(showSessionError);
+};
+$("#clearSaved").onclick = async () => {
+  const { sessions, cfg } = await stored();
+  const count = savedUrls(sessions, savedFilter, cfg.stripTracking).length;
+  const scope = savedFilter === "all" ? "saved" : `${savedFilter} saved`;
+  if (!count || !confirm(`Remove ${plural(count, "URL")} (${scope}) from every session? This can't be undone.`)) return;
+  act("clear-saved", { filter: savedFilter }).catch(showSessionError);
+};
 $("#saveSession").onclick = () => { act("save-session").catch(showSessionError); };
 $("#exportSessionsCsv").onclick = async () => {
   const { sessions } = await stored();
@@ -48,6 +60,8 @@ all("[data-saved-filter]").forEach((b) => b.onclick = () => {
 async function render(): Promise<void> {
   const { sessions, cfg } = await stored();
   const saved = savedUrls(sessions, savedFilter, cfg.stripTracking);
+  ($("#clearSaved") as HTMLButtonElement).disabled = !saved.length;
+  ($("#clearSessions") as HTMLButtonElement).disabled = !sessions.length;
   $("#savedCount").textContent = `${saved.length} URL${saved.length === 1 ? "" : "s"}`;
   $("#savedList").innerHTML = saved.length ? saved.map((e) => `<li><a href="${esc(e.url)}" data-session-url data-incognito="${e.incognito && !e.regular}" title="${esc(e.title)}">${esc(e.url)}</a>${e.incognito ? `<span class="badge">Incognito</span>` : ""}</li>`).join("") : `<li class="muted">No saved URLs${savedFilter === "all" ? "" : ` from ${savedFilter} windows`}.</li>`;
   const openKeys = new Set([...all<HTMLDetailsElement>("#sessionList details[open]")].map((d) => d.dataset.key));

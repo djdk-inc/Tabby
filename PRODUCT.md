@@ -68,10 +68,13 @@ Two URLs match ignoring the `#fragment`, `www.`, host case, a trailing `/` on th
 - Restoring incognito needs **Allow in Incognito**; otherwise Tabby explains how to turn it on.
 - Clicking a URL opens a new tab, or an incognito window if saved only from incognito.
 - **Remove** deletes a session.
+- **Clear sessions** deletes every session after a confirmation. It is disabled when there are none.
 
 ## 9. Saved URLs
 
 **Saved** lists each URL from all sessions once (matched per §3), A–Z, with a count. Filters: **All**; **Incognito** (saved from any incognito window, badged); **Regular** (never saved from incognito).
+
+**Clear saved** removes the URLs listed under the current filter from every session after a confirmation. A window or session left with no tabs is removed; a URL shared by incognito and regular windows goes from both. It is disabled when the list is empty.
 
 ## 10. Export (CSV only)
 

@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   DEFAULTS, canonicalUrl, groupLabel, groupTitle, chooseDuplicateKeeper, isFocusScheduleActive,
-  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded, normalizeFocusLimit,
+  addToErrorLog, groupsInOrder, mergePlan, savedUrls, upgradeFocusDefaults, normalizeFocusDomains, restrictedDomainForUrl, focusLimitExceeded, normalizeFocusLimit, removeSavedUrls,
   type ErrorEntry, type MergeStep, type WindowLike
 } from "../../src/core";
 import { sessionsToCsv } from "../../src/export";
@@ -133,4 +133,16 @@ test("focus limit follows the configured number and falls back safely on bad sto
   assert.equal(focusLimitExceeded(yt(5), undefined, open, domains, 5), null);
   assert.equal(focusLimitExceeded(yt(2), undefined, [yt(1), yt(2)], domains, 1), "youtube.com");
   assert.deepEqual([5, "7", 2.9, 0, -3, "x", null, undefined, 500].map(normalizeFocusLimit), [5, 7, 2, 3, 3, 3, 3, 3, 50]);
+});
+
+test("clearing saved URLs removes what the filter lists everywhere, then drops emptied windows and sessions", () => {
+  const sessions = [
+    { id: "a", name: "A", createdAt: 1, windows: [{ incognito: true, tabs: [{ url: "https://zeta.example/p?utm_source=x" }, { url: "https://alpha.example/" }] }] },
+    { id: "b", name: "B", createdAt: 2, windows: [{ tabs: [{ url: "https://zeta.example/p" }, { url: "https://mid.example/" }, { url: "chrome://settings" }] }] }
+  ];
+  assert.deepEqual(removeSavedUrls(sessions, "all"), [{ id: "b", name: "B", createdAt: 2, windows: [{ tabs: [{ url: "chrome://settings" }] }] }]);
+  assert.deepEqual(removeSavedUrls(sessions, "incognito").map((s) => s.id), ["b"]);
+  assert.deepEqual(removeSavedUrls(sessions, "incognito")[0].windows[0].tabs.map((t) => t.url), ["https://mid.example/", "chrome://settings"]);
+  assert.deepEqual(removeSavedUrls(sessions, "regular").map((s) => s.id), ["a", "b"]);
+  assert.equal(removeSavedUrls([], "all").length, 0);
 });
