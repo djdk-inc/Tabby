@@ -7,7 +7,7 @@ export const FLAG_REGISTRY = {
   stripTracking: { default: true, feature: "Ignore tracking parameters (utm_*, fbclid, gclid…) when matching duplicates" },
   protectPinned: { default: true, feature: "Never close or regroup pinned tabs" },
   protectAudible: { default: true, feature: "Never close or regroup tabs playing audio" },
-  focusLimitEnabled: { default: false, feature: "Focus tab limits: at most 3 tabs per limited domain during focus hours" }
+  focusLimitEnabled: { default: false, feature: "Focus tab limits: a capped number of tabs (default 3) per limited domain during focus hours" }
 } as const satisfies Record<string, { default: boolean; feature: string }>;
 
 export type FlagName = keyof typeof FLAG_REGISTRY;
