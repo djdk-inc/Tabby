@@ -35,10 +35,11 @@ $("#clearSessions").onclick = async () => {
 };
 $("#clearSaved").onclick = async () => {
   const { sessions, cfg } = await stored();
-  const count = savedUrls(sessions, savedFilter, cfg.stripTracking).length;
+  const urls = savedUrls(sessions, savedFilter, cfg.stripTracking).map((e) => e.url);
+  const count = urls.length;
   const scope = savedFilter === "all" ? "saved" : `${savedFilter} saved`;
   if (!count || !confirm(`Remove ${plural(count, "URL")} (${scope}) from every session? This can't be undone.`)) return;
-  act("clear-saved", { filter: savedFilter }).catch(showSessionError);
+  act("clear-saved", { filter: savedFilter, urls }).catch(showSessionError);
 };
 $("#saveSession").onclick = () => { act("save-session").catch(showSessionError); };
 $("#exportSessionsCsv").onclick = async () => {

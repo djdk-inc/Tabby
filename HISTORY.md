@@ -149,5 +149,5 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 
 - Saved is not stored: it is derived from sessions (`savedUrls`). So Clear saved edits sessions, through the pure `removeSavedUrls`, instead of wiping a second list.
 - Clear saved removes the listed URLs under the current filter from every session. For a URL saved from both kinds of window the filter lists it, so it goes from both; otherwise the list would not empty.
-- Windows and sessions left with no tabs are dropped, so Sessions never shows empty rows. Non-web tabs (`chrome://`) are never listed in Saved, so they stay.
+- Windows and sessions the clear itself leaves with no tabs are dropped; ones that were already empty are untouched. The dashboard sends the URLs the user confirmed, and the worker removes only those, so a save made while the dialog was open is not cleared unseen. Non-web tabs (`chrome://`) are never listed in Saved, so they stay.
 - Both buttons confirm first because storage has no undo, and are disabled when there is nothing to clear.

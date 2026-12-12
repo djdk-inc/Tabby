@@ -301,7 +301,7 @@ async function cycleTab(windowId: number, step: number): Promise<{ activated: nu
   return { activated: target };
 }
 
-interface Message { type: string; windowId?: number; step?: number; name?: string; id?: string; index?: number; message?: string; stack?: string | null; source?: string; filter?: string }
+interface Message { type: string; windowId?: number; step?: number; name?: string; id?: string; index?: number; message?: string; stack?: string | null; source?: string; filter?: string; urls?: unknown }
 
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
   (async (): Promise<object> => {
@@ -327,7 +327,8 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
         const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
         if (message.filter !== "all" && message.filter !== "incognito" && message.filter !== "regular") throw new UserFacingError(`Unknown saved filter: ${message.filter}`);
         const filter: SavedFilter = message.filter;
-        const kept = removeSavedUrls(sessions, filter, (await settings()).stripTracking);
+        const only = Array.isArray(message.urls) ? message.urls.filter((u): u is string => typeof u === "string") : undefined;
+        const kept = removeSavedUrls(sessions, filter, (await settings()).stripTracking, only);
         await chrome.storage.local.set({ sessions: kept }); return { deleted: sessions.length - kept.length };
       }
       case "delete-session": {

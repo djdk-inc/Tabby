@@ -253,14 +253,16 @@ export function savedUrls(sessions: Pick<Session, "windows">[], filter: SavedFil
     .sort((a, b) => a.url.localeCompare(b.url));
 }
 
-export function removeSavedUrls(sessions: Session[], filter: SavedFilter = "all", stripTracking = true): Session[] {
-  const gone = new Set(savedUrls(sessions, filter, stripTracking).map((e) => e.url));
+export function removeSavedUrls(sessions: Session[], filter: SavedFilter = "all", stripTracking = true, only?: string[]): Session[] {
+  const approved = only && new Set(only);
+  const gone = new Set(savedUrls(sessions, filter, stripTracking).map((e) => e.url).filter((u) => !approved || approved.has(u)));
   if (!gone.size) return sessions;
+  const hit = (t: { url: string }) => isWebUrl(t.url) && gone.has(canonicalUrl(t.url, stripTracking));
   return sessions
     .map((s) => ({ ...s, windows: s.windows
-      .map((w) => ({ ...w, tabs: w.tabs.filter((t) => !(isWebUrl(t.url) && gone.has(canonicalUrl(t.url, stripTracking)))) }))
-      .filter((w) => w.tabs.length) }))
-    .filter((s) => s.windows.length);
+      .filter((w) => !w.tabs.length || w.tabs.some((t) => !hit(t)))
+      .map((w) => ({ ...w, tabs: w.tabs.filter((t) => !hit(t)) })) }))
+    .filter((s, i) => !sessions[i]!.windows.length || s.windows.length);
 }
 
 export function adjacentTabId(tabs: (TabLike & { id?: number; index: number })[], activeId: number | undefined, step: number): number | null {

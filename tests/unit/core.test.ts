@@ -145,5 +145,9 @@ test("clearing saved URLs removes what the filter lists everywhere, then drops e
   assert.deepEqual(removeSavedUrls(sessions, "incognito")[0]!.windows[0]!.tabs.map((t) => t.url), ["https://mid.example/", "chrome://settings"]);
   assert.deepEqual(removeSavedUrls(sessions, "regular").map((s) => s.id), ["a", "b"]);
   assert.equal(removeSavedUrls([], "all").length, 0);
+  const withEmpties = [{ id: "e", name: "E", createdAt: 3, windows: [] }, { id: "f", name: "F", createdAt: 4, windows: [{ tabs: [] }, { tabs: [{ url: "https://mid.example/" }] }] }];
+  assert.deepEqual(removeSavedUrls(withEmpties, "all"), [{ id: "e", name: "E", createdAt: 3, windows: [] }, { id: "f", name: "F", createdAt: 4, windows: [{ tabs: [] }] }]);
+  assert.equal(removeSavedUrls(withEmpties, "all", true, ["https://other.example/"]), withEmpties);
+  assert.deepEqual(removeSavedUrls(sessions, "all", true, ["https://alpha.example/"])[0]!.windows[0]!.tabs.map((t) => t.url), ["https://zeta.example/p?utm_source=x"]);
   assert.deepEqual(removeSavedUrls(sessions, "incognito", false)[0]!.windows[0]!.tabs.map((t) => t.url), ["https://zeta.example/p", "https://mid.example/", "chrome://settings"]);
 });
