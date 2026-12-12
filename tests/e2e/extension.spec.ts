@@ -154,8 +154,8 @@ test("Clear saved removes the filtered URLs from every session and Clear session
   await expect(page.locator("#clearSaved")).toBeDisabled();
   await page.getByRole("button", { name:"All" }).click();
   await expect.poll(urls).toEqual(["https://mid.example/"]);
-  await page.getByRole("button", { name:"Sessions" }).click();
-  await expect(page.locator("#sessionList details")).toHaveCount(1);
+  await page.getByRole("button", { name:"Sessions", exact:true }).click();
+  await expect(page.locator("#sessionList")).toContainText("1 window · 1 tab");
   page.once("dialog", (d) => d.accept());
   await page.locator("#clearSessions").click();
   await expect(page.locator("#sessionList")).toContainText("No sessions yet.");
@@ -193,7 +193,7 @@ test("sessions list nests windows and URLs and restores one window in its saved 
     { incognito:true, tabs:[{ url:`${origin}/a?nested=3`, title:"Secret" }] }
   ] };
   await api("setStorage", { sessions:[session] });
-  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`); await page.getByRole("button", { name:"Sessions" }).click();
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`); await page.getByRole("button", { name:"Sessions", exact:true }).click();
   const card = page.locator("details.session").first();
   await expect(card.locator("summary").first()).toContainText("2 windows · 3 tabs");
   await expect(card.getByText(`${origin}/a?nested=1`)).toBeHidden();
@@ -213,7 +213,7 @@ test("sessions list nests windows and URLs and restores one window in its saved 
 
 test("exports sessions to a real CSV download; there is no JSON export", async () => {
   await rpc("save-session", { name:'Export, "Session"' });
-  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`); await page.getByRole("button", { name:"Sessions" }).click();
+  const page = await context.newPage(); await page.goto(`chrome-extension://${extensionId}/dashboard.html`); await page.getByRole("button", { name:"Sessions", exact:true }).click();
   await expect(page.getByRole("button", { name:"Export JSON" })).toHaveCount(0);
   const csvReady = page.waitForEvent("download"); await page.getByRole("button", { name:"Export CSV" }).click(); const csvDownload = await csvReady;
   expect(csvDownload.suggestedFilename()).toMatch(/^tabby-sessions-\d{4}-\d{2}-\d{2}\.csv$/);
