@@ -301,7 +301,7 @@ async function cycleTab(windowId: number, step: number): Promise<{ activated: nu
   return { activated: target };
 }
 
-interface Message { type: string; windowId?: number; step?: number; name?: string; id?: string; index?: number; message?: string; stack?: string | null; source?: string }
+interface Message { type: string; windowId?: number; step?: number; name?: string; id?: string; index?: number; message?: string; stack?: string | null; source?: string; filter?: string }
 
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
   (async (): Promise<object> => {
