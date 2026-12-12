@@ -1,4 +1,4 @@
-import { DEFAULTS, normalizeFocusDomains, savedUrls, type SavedFilter, type SavedWindow, type Session, type Settings } from "./core";
+import { DEFAULTS, normalizeFocusDomains, normalizeFocusLimit, savedUrls, type SavedFilter, type SavedWindow, type Session, type Settings } from "./core";
 import { reportPageErrors } from "./errors";
 import { savedToCsv, sessionsToCsv } from "./export";
 import type { Response } from "./messages";
@@ -107,6 +107,7 @@ all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[data-setting]"
   let value: Settings[keyof Settings] = el instanceof HTMLInputElement && el.type === "checkbox" ? el.checked
     : el instanceof HTMLInputElement && el.type === "number" ? validNumber(el, key) : el.value;
   if (key === "focusDomains") value = normalizeFocusDomains(value);
+  if (key === "focusLimit") { value = normalizeFocusLimit(value); (el as HTMLInputElement).value = String(value); }
   await saveSetting(key, value);
   if (key === "focusDomains" && Array.isArray(value)) el.value = value.join("\n");
 });
