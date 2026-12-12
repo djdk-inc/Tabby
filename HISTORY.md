@@ -134,6 +134,15 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 
 - Every change appends a section here, so whenever one in-flight branch landed, the next conflicted in this file and `land` ejected it; force push is denied, so the fix was a rebase under a new branch name. `HISTORY.md merge=union` keeps both sides' lines (development directive 25); two sections appended at once may lose the blank line between them.
 
+## Configurable tab limit (2026-12-12)
+
+`src/core.ts`, `src/service-worker.ts`, `public/dashboard.html`
+
+- `focusLimit` replaces the fixed `FOCUS_TAB_LIMIT = 3`; the default stays 3, so existing users see no change.
+- A stored value that is not a whole number from 1 to 50 reads as 3 (`normalizeFocusLimit`), so a hand-edited or corrupt setting can't disable the cap or close every tab.
+- The number input clamps to 1–50 through the dashboard's shared `validNumber`; the worker normalizes again because storage is not trusted.
+- It is a number, not an on/off feature, so it has no entry in `src/flags.ts`.
+
 ## Clear sessions and Clear saved (2026-12-12)
 
 `src/core.ts`, `src/service-worker.ts`, `src/dashboard.ts`, `public/dashboard.html`

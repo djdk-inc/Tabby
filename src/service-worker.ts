@@ -325,7 +325,8 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       }
       case "clear-saved": {
         const { sessions = [] } = await chrome.storage.local.get("sessions") as { sessions?: Session[] };
-        const filter: SavedFilter = message.filter === "incognito" || message.filter === "regular" ? message.filter : "all";
+        if (message.filter !== "all" && message.filter !== "incognito" && message.filter !== "regular") throw new UserFacingError(`Unknown saved filter: ${message.filter}`);
+        const filter: SavedFilter = message.filter;
         const kept = removeSavedUrls(sessions, filter, (await settings()).stripTracking);
         await chrome.storage.local.set({ sessions: kept }); return { deleted: sessions.length - kept.length };
       }
