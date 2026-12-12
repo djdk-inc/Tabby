@@ -142,6 +142,7 @@ Why Tabby's code is the way it is. The code has no comments; the reasons live he
 - A stored value that is not a whole number from 1 to 50 reads as 3 (`normalizeFocusLimit`), so a hand-edited or corrupt setting can't disable the cap or close every tab.
 - The number input clamps to 1–50 through the dashboard's shared `validNumber`; the worker normalizes again because storage is not trusted.
 - It is a number, not an on/off feature, so it has no entry in `src/flags.ts`.
+
 ## Clear sessions and Clear saved (2026-12-12)
 
 `src/core.ts`, `src/service-worker.ts`, `src/dashboard.ts`, `public/dashboard.html`
